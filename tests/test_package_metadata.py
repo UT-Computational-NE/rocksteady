@@ -2,11 +2,12 @@
 The installed rocksteady distribution's metadata: what ``pip install`` delivers, not the source tree (#187). The test
 jobs check the editable install, and CI's build job the wheel, by running the sdist's tests against it.
 
-An editable install's metadata, its bundled license file included, is a copy made when it was installed. So the
-installed license file is also compared with this tree's LICENSE: a checkout's or a worktree's, or the sdist's in the
-build job. A LICENSE edited since the install then fails locally; an edit to pyproject.toml shows only once the
-package is reinstalled, or in CI. Each check returns what is wrong with a distribution, so that the tests at the end
-run it on distributions built here as well.
+An editable install's metadata, its bundled license file included, is a copy made when it was installed. So outside
+an sdist, the installed license file is also compared with this tree's LICENSE, a checkout's or a worktree's: a
+LICENSE edited since the install then fails locally. An edit to pyproject.toml shows only once the package is
+reinstalled, or in CI. An sdist's tests run against a wheel built from it, and the sdist has a LICENSE only while
+pyproject.toml lists it, so there the bundled-file check alone says what is wrong. Each check returns what is wrong
+with a distribution, so that the tests at the end run it on distributions built here as well.
 """
 
 import importlib.metadata as md
@@ -16,6 +17,8 @@ import pytest
 from packaging.requirements import Requirement  # a dependency of pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# An unpacked sdist has PKG-INFO at its root, a checkout does not (as in tests/test_import_source.py).
+IN_SDIST = os.path.exists(os.path.join(ROOT, "PKG-INFO"))
 COPYRIGHT = "Copyright (c) 2026, Board of Regents, The University of Texas System"
 
 
@@ -62,8 +65,12 @@ def _license_file_problem(dist):
 
 
 def _stale_license_problem(dist, tree_license):
-    """What is wrong with ``dist``'s bundled license file, or None, compared with ``tree_license``, this tree's text."""
-    if dist.read_text("licenses/LICENSE") != tree_license:
+    """
+    What is wrong with ``dist``'s bundled license file compared with ``tree_license``, this tree's text, or None. A
+    distribution that bundles none is left to ``_license_file_problem``: reinstalling would not bundle one.
+    """
+    bundled = dist.read_text("licenses/LICENSE")
+    if bundled is not None and bundled != tree_license:
         return (f"{_which(dist)} bundles a license file other than this tree's LICENSE ({ROOT}): if that LICENSE is "
                 f"right, reinstall the package from this tree. In a worktree, pip install -e . would point a shared "
                 f"environment's install at it (AGENTS.md), so install into an environment of the worktree's own.")
@@ -94,9 +101,17 @@ def test_the_bundled_license_file_names_the_board_of_regents_as_copyright_holder
     assert problem is None, problem
 
 
+@pytest.mark.skipif(IN_SDIST, reason="an sdist's tests run against a wheel built from it, not a copy made at install")
 def test_the_bundled_license_file_is_this_trees_license(dist):
     problem = _stale_license_problem(dist, _tree_license())
     assert problem is None, problem
+
+
+def test_the_tree_comparison_is_skipped_in_an_sdist_only():
+    """In a checkout it must run: it is the test that fails when LICENSE was edited after an editable install."""
+    skips = [m for m in getattr(test_the_bundled_license_file_is_this_trees_license, "pytestmark", [])
+             if m.name == "skipif"]
+    assert [m.args for m in skips] == [(IN_SDIST,)]
 
 
 def test_no_requirement_is_a_direct_url(dist):
@@ -154,10 +169,14 @@ def test_a_license_file_without_the_copyright_line_as_a_line_is_found(tmp_path, 
 
 
 def test_a_bundled_license_file_other_than_this_trees_is_found(tmp_path):
-    dist = _built(tmp_path)
-    assert "other than this tree's LICENSE" in _stale_license_problem(dist, GOOD_LICENSE + "\n")
-    assert "other than this tree's LICENSE" in _stale_license_problem(_built(tmp_path / "none", license_text=None),
-                                                                     GOOD_LICENSE)
+    assert "other than this tree's LICENSE" in _stale_license_problem(_built(tmp_path), GOOD_LICENSE + "\n")
+
+
+def test_a_distribution_bundling_no_license_file_is_left_to_the_bundled_file_check(tmp_path):
+    """Reinstalling would not bundle one; ``_license_file_problem`` says what would."""
+    dist = _built(tmp_path, license_text=None)
+    assert _stale_license_problem(dist, GOOD_LICENSE) is None
+    assert "does not bundle it" in _license_file_problem(dist)
 
 
 def test_a_direct_url_requirement_is_found_among_others(tmp_path):

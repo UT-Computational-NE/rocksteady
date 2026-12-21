@@ -361,10 +361,10 @@ Upgrading from 0.5.1. Behaviour changes to check:
   the source tree: its license expression is `BSD-3-Clause`, its bundled
   LICENSE has the Board of Regents copyright line, and no requirement is a
   direct URL (#187). The test jobs run it against the editable install,
-  the build job against the wheel. It also fails when the installed license
-  file differs from the LICENSE of the tree the tests run from, as an
-  editable install's does after LICENSE is edited, until it is
-  reinstalled. Each check also runs on distributions the tests build in a
+  the build job against the wheel. Outside an sdist, it also fails when the
+  installed license file differs from the LICENSE of the checkout or
+  worktree the tests run from, as an editable install's does after LICENSE
+  is edited, until it is reinstalled. Each check also runs on distributions the tests build in a
   temporary directory, with each fault it finds.
 - The build job runs `twine check --strict` on the sdist and the wheel
   (#187).
