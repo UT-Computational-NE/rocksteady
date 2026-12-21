@@ -570,4 +570,5 @@ See [CHANGELOG.md](https://github.com/UT-Computational-NE/rocksteady/blob/main/C
 
 ## License
 
-BSD 3-Clause. See [LICENSE](https://github.com/UT-Computational-NE/rocksteady/blob/main/LICENSE).
+BSD 3-Clause, copyright the Board of Regents, The University of Texas System. See
+[LICENSE](https://github.com/UT-Computational-NE/rocksteady/blob/main/LICENSE).

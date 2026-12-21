@@ -193,6 +193,10 @@ Upgrading from 0.5.1. Behaviour changes to check:
 
 ### Changed
 
+- The license names the Board of Regents, The University of Texas System
+  as copyright holder, in place of UT Computational NE (#187), in the
+  LICENSE file that the sdist and the wheel bundle, the README and the
+  docs. It is still BSD 3-Clause.
 - `batch.run` takes about 40 % less time per sample, with the same output
   bit for bit (#180). On an 86,400-sample day with a TRIGA-like detector
   (five deviation criteria, three step disturbances, a floor latch), 113 µs
@@ -321,6 +325,10 @@ Upgrading from 0.5.1. Behaviour changes to check:
 
 ### Documentation
 
+- `docs/adr/0003-the-board-of-regents-holds-the-copyright.md`: why the
+  Board of Regents holds the copyright under BSD 3-Clause, that
+  rocksteady was never released under MIT, and why tags v0.2.0 to v0.5.1
+  keep UT Computational NE (#187).
 - `docs/agents/coding-standards.md`: a test claims no more than it checks;
   its name, docstring and comments say only what its assertions pin down
   (#128).
@@ -349,6 +357,13 @@ Upgrading from 0.5.1. Behaviour changes to check:
 
 ### Tests and CI
 
+- `tests/test_package_metadata.py` checks the installed distribution, not
+  the source tree: its license expression is `BSD-3-Clause`, its bundled
+  LICENSE has the Board of Regents copyright line, and no requirement is a
+  direct URL (#187). The test jobs run it against the editable install,
+  the build job against the wheel.
+- The build job runs `twine check --strict` on the sdist and the wheel
+  (#187).
 - The wall-clock test of `period_origin` pins each accepted form beside a
   Chicago `DatetimeIndex`: a naive string, `pd.Timestamp`,
   `datetime.datetime` and `np.datetime64` (in ns and in minutes), and aware
