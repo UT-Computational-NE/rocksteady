@@ -105,8 +105,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - run: python -m pip install build
+      - run: python -m pip install build twine
       - run: python -m build
+      # Some of what PyPI checks on upload: the metadata's form and the README it renders as the project page;
+      # --strict fails on a warning. tests/test_package_metadata.py checks the license and the requirements, which
+      # twine does not.
+      - run: python -m twine check --strict dist/*
       # The sdist's tests/ holds exactly the files git tracks there (MANIFEST.in grafts tests/).
       - name: Check that the sdist ships the tests and their data
         run: |

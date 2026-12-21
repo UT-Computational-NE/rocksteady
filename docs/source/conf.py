@@ -4,7 +4,7 @@ import rocksteady
 
 project = "rocksteady"
 author = "UT Computational NE"
-copyright = "2026, UT Computational NE"
+copyright = "2026, Board of Regents, The University of Texas System"
 release = rocksteady.__version__
 version = release
 
