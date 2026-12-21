@@ -10,8 +10,10 @@ pyproject.toml lists it, so there the bundled-file check alone says what is wron
 with a distribution, so that the tests at the end run it on distributions built here as well.
 """
 
+import email.utils
 import importlib.metadata as md
 import os
+import re
 
 import pytest
 from packaging.requirements import Requirement  # a dependency of pytest
@@ -22,6 +24,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # An unpacked sdist has PKG-INFO at its root, a checkout does not (as in tests/test_import_source.py).
 IN_SDIST = os.path.exists(os.path.join(ROOT, "PKG-INFO"))
 COPYRIGHT = "Copyright (c) 2026, Board of Regents, The University of Texas System"
+AUTHOR = ("Nicholas Patrick Luciano", "nicholas.luciano@austin.utexas.edu")
 
 
 @pytest.fixture(name="dist", scope="module")
@@ -88,6 +91,41 @@ def _direct_url_problem(dist):
     return None
 
 
+def _person_problem(dist, role):
+    """
+    What is wrong with ``dist``'s ``role``, "Author" or "Maintainer", or None. Core metadata gives a person with an
+    email as an address in the role's -email field; one without an email is not enough.
+    """
+    field = f"{role}-email"
+    if AUTHOR not in email.utils.getaddresses(dist.metadata.get_all(field) or []):
+        name, address = AUTHOR
+        return (f"{_which(dist)} does not name {name} <{address}> in {field}, which is "
+                f"{dist.metadata.get_all(field)}: list {{ name = \"{name}\", email = \"{address}\" }} in "
+                f"{role.lower()}s in the [project] table of pyproject.toml.")
+    return None
+
+
+def _citation_problem(dist, root):
+    """
+    What is wrong with the citation file at ``root``, or None: its version must be ``dist``'s. Only the top-level
+    ``version`` key is read, plain or quoted, so the test extra needs no YAML parser.
+    """
+    path = os.path.join(root, "CITATION.cff")
+    if not os.path.exists(path):
+        return (f"There is no citation file at {path}: restore CITATION.cff, and keep it listed in MANIFEST.in so "
+                f"that the sdist ships it.")
+    with open(path, encoding="utf-8") as f:
+        found = re.search(r"""^version:[ \t]*(?:"([^"]*)"|'([^']*)'|([^\s#'"][^#]*?))[ \t]*(?:#.*)?$""", f.read(),
+                          re.M)
+    fix = f"set version to {dist.version} and date-released to the release's date in {path}"
+    if found is None:
+        return f"The citation file {path} has no top-level version: {fix}."
+    cited = next(g for g in found.groups() if g is not None)
+    if cited != dist.version:
+        return f"The citation file gives version {cited!r}, but {_which(dist)}: {fix}."
+    return None
+
+
 def _tree_license():
     with open(os.path.join(ROOT, "LICENSE"), encoding="utf-8") as f:
         return f.read()
@@ -121,6 +159,17 @@ def test_the_tree_comparison_is_skipped_in_an_sdist_only():
     assert [m.args for m in skips] == [(IN_SDIST,)]
 
 
+@pytest.mark.parametrize("role", ["Author", "Maintainer"])
+def test_the_author_is_the_author_and_maintainer_in_full(dist, role):
+    problem = _person_problem(dist, role)
+    assert problem is None, problem
+
+
+def test_the_citation_file_gives_the_installed_version(dist):
+    problem = _citation_problem(dist, ROOT)
+    assert problem is None, problem
+
+
 def test_no_requirement_is_a_direct_url(dist):
     problem = _direct_url_problem(dist)
     assert problem is None, problem
@@ -128,8 +177,11 @@ def test_no_requirement_is_a_direct_url(dist):
 
 # The checks, on distributions built in a temporary directory: each passes the good one and finds each fault.
 
-GOOD_METADATA = ["Metadata-Version: 2.4", "Name: rocksteady", "Version: 0.0", "License-Expression: BSD-3-Clause",
-                 "License-File: LICENSE", "Requires-Dist: numpy>=1.22", 'Requires-Dist: pytest; extra == "test"']
+GOOD_METADATA = ["Metadata-Version: 2.4", "Name: rocksteady", "Version: 0.0",
+                 "Author-email: Nicholas Patrick Luciano <nicholas.luciano@austin.utexas.edu>",
+                 "Maintainer-email: Nicholas Patrick Luciano <nicholas.luciano@austin.utexas.edu>",
+                 "License-Expression: BSD-3-Clause", "License-File: LICENSE", "Requires-Dist: numpy>=1.22",
+                 'Requires-Dist: pytest; extra == "test"']
 GOOD_LICENSE = f"BSD 3-Clause License\n\n{COPYRIGHT}\n\nRedistribution and use ...\n"
 
 
@@ -150,7 +202,7 @@ def _without(field):
 def test_the_checks_pass_a_good_distribution(tmp_path):
     dist = _built(tmp_path)
     assert [_expression_problem(dist), _license_file_problem(dist), _stale_license_problem(dist, GOOD_LICENSE),
-            _direct_url_problem(dist)] == [None] * 4
+            _direct_url_problem(dist), _person_problem(dist, "Author"), _person_problem(dist, "Maintainer")] == [None] * 6
 
 
 @pytest.mark.parametrize("expression", [None, "MIT", "BSD-3-Clause OR MIT"])
@@ -191,3 +243,51 @@ def test_a_direct_url_requirement_is_found_among_others(tmp_path):
     metadata = GOOD_METADATA[:-1] + [f"Requires-Dist: {direct}", GOOD_METADATA[-1]]
     assert f"instead of {[direct]!r}" in _direct_url_problem(_built(tmp_path, metadata))
 
+
+@pytest.mark.parametrize("role", ["Author", "Maintainer"])
+@pytest.mark.parametrize("lines", [[],
+                                   ["{role}: Nicholas Patrick Luciano"],
+                                   ["{role}-email: Nicholas Luciano <nicholas.luciano@austin.utexas.edu>"],
+                                   ["{role}-email: Nicholas Patrick Luciano <npl436@eid.utexas.edu>"]])
+def test_a_role_without_the_author_named_in_full_with_the_email_is_found(tmp_path, role, lines):
+    metadata = _without(f"{role}-email") + [line.format(role=role) for line in lines]
+    assert f"does not name Nicholas Patrick Luciano <nicholas.luciano@austin.utexas.edu> in {role}-email" in (
+        _person_problem(_built(tmp_path, metadata), role))
+
+
+def test_the_author_among_others_is_found_in_a_role(tmp_path):
+    metadata = _without("Author-email") + [
+        'Author-email: "Doe, Jane" <jane@example.org>, Nicholas Patrick Luciano <nicholas.luciano@austin.utexas.edu>']
+    assert _person_problem(_built(tmp_path, metadata), "Author") is None
+
+
+def _cited(tmp_path, text):
+    (tmp_path / "CITATION.cff").write_text(text)
+    return tmp_path
+
+
+CFF = "cff-version: 1.2.0\ntitle: rocksteady\n{version}\ndate-released: 2026-10-24\n"
+
+
+@pytest.mark.parametrize("line", ["version: 0.0", 'version: "0.0"', "version: '0.0'", "version:   0.0  # the release"])
+def test_the_citation_file_with_the_distributions_version_passes(tmp_path, line):
+    dist = _built(tmp_path)
+    assert _citation_problem(dist, _cited(tmp_path, CFF.format(version=line))) is None
+
+
+@pytest.mark.parametrize("line, cited", [("version: 0.1", "0.1"), ('version: "0.0.0"', "0.0.0"),
+                                         ("version: 0.0.dev1", "0.0.dev1")])
+def test_a_citation_file_with_another_version_is_found(tmp_path, line, cited):
+    problem = _citation_problem(_built(tmp_path), _cited(tmp_path, CFF.format(version=line)))
+    assert f"gives version {cited!r}, but rocksteady 0.0" in problem
+    assert "set version to 0.0 and date-released" in problem
+
+
+@pytest.mark.parametrize("line", ["", "references:\n  - version: 0.0", "# version: 0.0", "version:"])
+def test_a_citation_file_without_a_top_level_version_is_found(tmp_path, line):
+    problem = _citation_problem(_built(tmp_path), _cited(tmp_path, CFF.format(version=line)))
+    assert "has no top-level version: set version to 0.0" in problem
+
+
+def test_a_missing_citation_file_is_found(tmp_path):
+    assert "There is no citation file" in _citation_problem(_built(tmp_path), tmp_path)

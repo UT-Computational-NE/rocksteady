@@ -9,7 +9,8 @@ description = "Steady-state detection for multi-signal experiments with characte
 readme = "README.md"
 license = "BSD-3-Clause"
 license-files = ["LICENSE"]
-authors = [{ name = "Nicholas Luciano" }]
+authors = [{ name = "Nicholas Patrick Luciano", email = "nicholas.luciano@austin.utexas.edu" }]
+maintainers = [{ name = "Nicholas Patrick Luciano", email = "nicholas.luciano@austin.utexas.edu" }]
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.22", "pandas>=1.5", "python-dateutil>=2.8.1"]
 keywords = ["steady state", "steady-state detection", "time series", "process monitoring",
