@@ -30,9 +30,10 @@ def _which(dist):
 
 
 def test_the_license_is_declared_as_an_spdx_expression(dist):
-    assert dist.metadata.get("License-Expression") == "BSD-3-Clause", (
-        f"{_which(dist)} declares no license BSD-3-Clause: keep license = \"BSD-3-Clause\" in the [project] table of "
-        f"pyproject.toml.")
+    expression = dist.metadata.get("License-Expression")
+    assert expression == "BSD-3-Clause", (
+        f"{_which(dist)} declares the license expression {expression!r}, not 'BSD-3-Clause': keep "
+        f"license = \"BSD-3-Clause\" in the [project] table of pyproject.toml.")
 
 
 def test_the_bundled_license_file_names_the_board_of_regents_as_copyright_holder(dist):
@@ -40,8 +41,8 @@ def test_the_bundled_license_file_names_the_board_of_regents_as_copyright_holder
     assert "LICENSE" in files, (f"{_which(dist)} lists no license file LICENSE: keep "
                                f"license-files = [\"LICENSE\"] in the [project] table of pyproject.toml.")
     text = dist.read_text("licenses/LICENSE")
-    assert text is not None, (f"{_which(dist)} lists LICENSE but does not bundle it at "
-                              f"licenses/LICENSE: build it with setuptools 77 or later (pyproject.toml's build-system).")
+    assert text is not None, (f"{_which(dist)} lists LICENSE but does not bundle it at licenses/LICENSE: build "
+                              f"it with setuptools 77 or later (pyproject.toml's build-system).")
     assert COPYRIGHT in text.splitlines(), (
         f"{_which(dist)} bundles a LICENSE without the line {COPYRIGHT!r}: put it back in LICENSE (docs/adr/0003).")
 

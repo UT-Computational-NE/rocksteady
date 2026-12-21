@@ -194,9 +194,9 @@ Upgrading from 0.5.1. Behaviour changes to check:
 ### Changed
 
 - The license names the Board of Regents, The University of Texas System
-  as copyright holder, in place of UT Computational NE (#187), in the
-  LICENSE file that the sdist and the wheel bundle, the README and the
-  docs. It is still BSD 3-Clause.
+  as copyright holder, in place of UT Computational NE (#187), in LICENSE
+  (bundled in the sdist and the wheel), the README and the docs' copyright.
+  It is still BSD 3-Clause.
 - `batch.run` takes about 40 % less time per sample, with the same output
   bit for bit (#180). On an 86,400-sample day with a TRIGA-like detector
   (five deviation criteria, three step disturbances, a floor latch), 113 µs
