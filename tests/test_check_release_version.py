@@ -14,12 +14,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUARD = os.path.join(ROOT, "tools", "check_release_version.py")
 
 
-def _dist(tmp_path, version, sdists=None):
-    """A dist directory with one wheel, holding only a METADATA whose version is `version`, and an empty file for each
-    name in `sdists` (default: `rocksteady-<version>.tar.gz` alone)."""
+def _dist(tmp_path, version, sdists=None, wheel_version=None):
+    """A dist directory with one wheel, named for `wheel_version` (default: `version`) and holding only a METADATA whose
+    version is `version`, and an empty tar archive for each name in `sdists` (default: `rocksteady-<version>.tar.gz`
+    alone)."""
     dist = tmp_path / "dist"
     dist.mkdir()
-    with zipfile.ZipFile(dist / f"rocksteady-{version}-py3-none-any.whl", "w") as wheel:
+    with zipfile.ZipFile(dist / f"rocksteady-{wheel_version or version}-py3-none-any.whl", "w") as wheel:
         wheel.writestr(f"rocksteady-{version}.dist-info/METADATA",
                        f"Metadata-Version: 2.4\nName: rocksteady\nVersion: {version}\n\nThe README.\n")
     for sdist in [f"rocksteady-{version}.tar.gz"] if sdists is None else sdists:
@@ -50,8 +51,15 @@ def test_a_release_built_at_its_tag_passes(tmp_path, version):
     assert result.stdout == f"{dist}: rocksteady {version}, from tag v{version}\n"
 
 
-# The tag less its first character must equal the built version as a string: neither less every leading v, nor
-# equal as a version (0.6 == 0.6.0). The advice is to set the version the tag names, or to tag the built version.
+def test_the_version_is_the_wheels_metadata_not_its_file_name(tmp_path):
+    dist = _dist(tmp_path, "0.6.0", wheel_version="0.5.1")
+    assert _refused("v0.5.1", dist) == (
+        "built '0.6.0', but the release is tagged 'v0.5.1'; set rocksteady.__version__ to '0.5.1', or tag the release "
+        "v0.6.0")
+
+
+# The tag less its first character must equal the built version as a string, not merely as a version (0.6 == 0.6.0).
+# The advice is to set the version the tag names, or to tag the built version.
 @pytest.mark.parametrize("tag, version", [("v0.6.1", "0.6.0"), ("v0.6.0", "0.6")])
 def test_a_tag_of_another_version_fails(tmp_path, tag, version):
     assert _refused(tag, _dist(tmp_path, version)) == (
@@ -60,7 +68,8 @@ def test_a_tag_of_another_version_fails(tmp_path, tag, version):
 
 
 # A tag that names the built version in another spelling, which setuptools normalises: only retagging helps, since
-# setting rocksteady.__version__ to the tag's spelling builds the same normalised version again.
+# setting rocksteady.__version__ to the tag's spelling builds the same normalised version again. vv0.6.0 is such a
+# spelling (packaging reads a leading v), so the tag is read less its first v only, not less every leading v.
 @pytest.mark.parametrize("tag, version", [("v0.6.0-rc1", "0.6.0rc1"), ("vv0.6.0", "0.6.0")])
 def test_a_tag_that_spells_the_version_another_way_fails(tmp_path, tag, version):
     assert _refused(tag, _dist(tmp_path, version)) == (
@@ -68,14 +77,34 @@ def test_a_tag_that_spells_the_version_another_way_fails(tmp_path, tag, version)
         f"v{version}")
 
 
+# A tag that spells another version unnormalised: setting rocksteady.__version__ to the tag's spelling would build the
+# normalised version, which that tag would then refuse as another spelling, so the advice names the normalised version
+# for both.
+@pytest.mark.parametrize("tag, named", [("v0.6.1-rc1", "0.6.1rc1"), ("vv0.6.1", "0.6.1")])
+def test_a_tag_that_spells_another_version_unnormalised_fails(tmp_path, tag, named):
+    assert _refused(tag, _dist(tmp_path, "0.6.0")) == (
+        f"built '0.6.0', but the release is tagged {tag!r}; set rocksteady.__version__ to {named!r} and tag the "
+        f"release v{named}, or tag the release v0.6.0")
+
+
+# A tag that names a dev or local version: setting rocksteady.__version__ to it would be refused as one, so only
+# retagging helps.
+@pytest.mark.parametrize("tag", ["v0.6.1.dev1", "v0.6.1+abc"])
+def test_a_tag_that_names_a_dev_or_local_version_fails(tmp_path, tag):
+    assert _refused(tag, _dist(tmp_path, "0.6.0")) == (
+        f"built '0.6.0', but the release is tagged {tag!r}, a dev or local version; tag the release v0.6.0")
+
+
 def test_a_tag_that_names_no_version_fails(tmp_path):
     assert _refused("vnext", _dist(tmp_path, "0.6.0")) == (
         "built '0.6.0', but the release is tagged 'vnext', which names no version; tag the release v0.6.0")
 
 
-def test_a_tag_without_its_v_fails(tmp_path):
-    assert _refused("0.6.0", _dist(tmp_path, "0.6.0")) == (
-        "release tag '0.6.0' does not start with v; tag the release vX.Y.Z")
+# A capital V is not the v the tag must start with.
+@pytest.mark.parametrize("tag", ["0.6.0", "V0.6.0"])
+def test_a_tag_without_its_v_fails(tmp_path, tag):
+    assert _refused(tag, _dist(tmp_path, "0.6.0")) == (
+        f"release tag {tag!r} does not start with v; tag the release vX.Y.Z")
 
 
 def test_a_version_that_is_not_pep_440_fails(tmp_path):

@@ -38,13 +38,19 @@ def built_version(dist):
 
 
 def mismatch_advice(expected, version):
-    """What to change when the tag, less its ``v``, is ``expected`` and the built version is ``version``."""
+    """What to change when the tag, less its ``v``, is ``expected`` and the built version is ``version``: advice that
+    makes the guard pass when followed. ``version`` is already a release, so retagging always works."""
     try:
-        named = str(Version(expected))
+        parsed = Version(expected)
     except InvalidVersion:
         return f", which names no version; tag the release v{version}"
+    named = str(parsed)  # what setuptools builds when rocksteady.__version__ is set to expected
     if named == version:  # setting rocksteady.__version__ to the tag's spelling would build the same version again
         return f", another spelling of that version; tag the release v{version}"
+    if parsed.is_devrelease or parsed.local is not None:  # setting it would be refused as a dev or local version
+        return f", a dev or local version; tag the release v{version}"
+    if named != expected:  # setting it would build named, which this tag would refuse as another spelling
+        return f"; set rocksteady.__version__ to {named!r} and tag the release v{named}, or tag the release v{version}"
     return f"; set rocksteady.__version__ to {expected!r}, or tag the release v{version}"
 
 
