@@ -22,6 +22,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # An unpacked sdist has PKG-INFO at its root, a checkout does not (as in tests/test_import_source.py).
 IN_SDIST = os.path.exists(os.path.join(ROOT, "PKG-INFO"))
 COPYRIGHT = "Copyright (c) 2026, Board of Regents, The University of Texas System"
+DOCUMENTATION = "Documentation, https://rocksteady.readthedocs.io"
 
 
 @pytest.fixture(name="dist", scope="module")
@@ -88,6 +89,15 @@ def _direct_url_problem(dist):
     return None
 
 
+def _documentation_url_problem(dist):
+    """What is wrong with ``dist``'s project URLs, or None. PyPI shows a Documentation URL in the page's sidebar."""
+    urls = dist.metadata.get_all("Project-URL") or []
+    if DOCUMENTATION not in urls:
+        return (f"{_which(dist)} has the project URLs {urls}, without {DOCUMENTATION!r}: keep Documentation = "
+                f"\"https://rocksteady.readthedocs.io\" in the [project.urls] table of pyproject.toml.")
+    return None
+
+
 def _tree_license():
     with open(os.path.join(ROOT, "LICENSE"), encoding="utf-8") as f:
         return f.read()
@@ -126,10 +136,16 @@ def test_no_requirement_is_a_direct_url(dist):
     assert problem is None, problem
 
 
+def test_the_documentation_url_is_a_project_url(dist):
+    problem = _documentation_url_problem(dist)
+    assert problem is None, problem
+
+
 # The checks, on distributions built in a temporary directory: each passes the good one and finds each fault.
 
 GOOD_METADATA = ["Metadata-Version: 2.4", "Name: rocksteady", "Version: 0.0", "License-Expression: BSD-3-Clause",
-                 "License-File: LICENSE", "Requires-Dist: numpy>=1.22", 'Requires-Dist: pytest; extra == "test"']
+                 "License-File: LICENSE", f"Project-URL: {DOCUMENTATION}", "Requires-Dist: numpy>=1.22",
+                 'Requires-Dist: pytest; extra == "test"']
 GOOD_LICENSE = f"BSD 3-Clause License\n\n{COPYRIGHT}\n\nRedistribution and use ...\n"
 
 
@@ -150,7 +166,7 @@ def _without(field):
 def test_the_checks_pass_a_good_distribution(tmp_path):
     dist = _built(tmp_path)
     assert [_expression_problem(dist), _license_file_problem(dist), _stale_license_problem(dist, GOOD_LICENSE),
-            _direct_url_problem(dist)] == [None] * 4
+            _direct_url_problem(dist), _documentation_url_problem(dist)] == [None] * 5
 
 
 @pytest.mark.parametrize("expression", [None, "MIT", "BSD-3-Clause OR MIT"])
@@ -191,3 +207,10 @@ def test_a_direct_url_requirement_is_found_among_others(tmp_path):
     metadata = GOOD_METADATA[:-1] + [f"Requires-Dist: {direct}", GOOD_METADATA[-1]]
     assert f"instead of {[direct]!r}" in _direct_url_problem(_built(tmp_path, metadata))
 
+
+
+@pytest.mark.parametrize("url", [None, "Documentation, https://rocksteady.readthedocs.io/en/latest",
+                                 "Docs, https://rocksteady.readthedocs.io"])
+def test_a_missing_or_other_documentation_url_is_found(tmp_path, url):
+    metadata = _without("Project-URL") + ([] if url is None else [f"Project-URL: {url}"])
+    assert f"without {DOCUMENTATION!r}" in _documentation_url_problem(_built(tmp_path, metadata))

@@ -16,4 +16,5 @@ python -m sphinx -W --keep-going -b html docs/source docs/_build/html
 
 ```{include} ../../README.md
 :start-after: "## License"
+:end-before: "## Acknowledgments"
 ```
