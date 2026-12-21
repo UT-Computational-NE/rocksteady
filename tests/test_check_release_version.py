@@ -1,5 +1,6 @@
 """tools/check_release_version.py, the version guard of .github/workflows/publish.yml (#189): the built wheel and sdist
-must be the release tag's version without its leading v, and neither a dev nor a local version."""
+must be the release tag's version without its leading v, and neither a dev nor a local version. Each refusal's whole
+message is pinned, its advice included."""
 
 import os
 import subprocess
@@ -13,16 +14,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUARD = os.path.join(ROOT, "tools", "check_release_version.py")
 
 
-def _dist(tmp_path, version, sdist_versions=None):
-    """A dist directory with one wheel, holding only a METADATA whose version is `version`, and an empty sdist named
-    for each of `sdist_versions` (default: `version` alone)."""
+def _dist(tmp_path, version, sdists=None):
+    """A dist directory with one wheel, holding only a METADATA whose version is `version`, and an empty file for each
+    name in `sdists` (default: `rocksteady-<version>.tar.gz` alone)."""
     dist = tmp_path / "dist"
     dist.mkdir()
     with zipfile.ZipFile(dist / f"rocksteady-{version}-py3-none-any.whl", "w") as wheel:
         wheel.writestr(f"rocksteady-{version}.dist-info/METADATA",
                        f"Metadata-Version: 2.4\nName: rocksteady\nVersion: {version}\n\nThe README.\n")
-    for sdist_version in [version] if sdist_versions is None else sdist_versions:
-        with tarfile.open(dist / f"rocksteady-{sdist_version}.tar.gz", "w:gz"):
+    for sdist in [f"rocksteady-{version}.tar.gz"] if sdists is None else sdists:
+        with tarfile.open(dist / sdist, "w:gz"):
             pass
     return dist
 
@@ -32,39 +33,54 @@ def _guard(*args):
     return subprocess.run([sys.executable, GUARD, *map(str, args)], capture_output=True, text=True, check=False)
 
 
-# A release candidate is a pre-release but not a dev version: it passes.
-@pytest.mark.parametrize("version", ["0.6.0", "0.6.0rc1"])
+def _refused(tag, dist):
+    """The guard's message, without its prefix, after it exits with status 1."""
+    result = _guard(tag, dist)
+    assert result.returncode == 1, result.stdout
+    assert result.stderr.startswith("check_release_version: "), result.stderr
+    return result.stderr.removeprefix("check_release_version: ").rstrip("\n")
+
+
+# A release candidate is a pre-release, and 0.6.0.post1 a post-release, but neither is a dev version: both pass.
+@pytest.mark.parametrize("version", ["0.6.0", "0.6.0rc1", "0.6.0.post1"])
 def test_a_release_built_at_its_tag_passes(tmp_path, version):
-    result = _guard(f"v{version}", _dist(tmp_path, version))
+    dist = _dist(tmp_path, version)
+    result = _guard(f"v{version}", dist)
     assert result.returncode == 0, result.stderr
-    assert f"rocksteady {version}, from tag v{version}" in result.stdout
-
-
-def test_a_tag_of_another_version_fails(tmp_path):
-    result = _guard("v0.6.1", _dist(tmp_path, "0.6.0"))
-    assert result.returncode == 1
-    assert "built '0.6.0', but the release is tagged 'v0.6.1'" in result.stderr
-
-
-def test_a_tag_without_its_v_fails(tmp_path):
-    result = _guard("0.6.0", _dist(tmp_path, "0.6.0"))
-    assert result.returncode == 1
-    assert "release tag '0.6.0' does not start with v" in result.stderr
+    assert result.stdout == f"{dist}: rocksteady {version}, from tag v{version}\n"
 
 
 # The tag less its first character must equal the built version as a string: neither less every leading v, nor
-# equal as a version (0.6 == 0.6.0).
-@pytest.mark.parametrize("tag, version", [("vv0.6.0", "0.6.0"), ("v0.6.0", "0.6")])
-def test_a_tag_that_is_not_exactly_v_and_the_version_fails(tmp_path, tag, version):
-    result = _guard(tag, _dist(tmp_path, version))
-    assert result.returncode == 1
-    assert f"built {version!r}, but the release is tagged {tag!r}" in result.stderr
+# equal as a version (0.6 == 0.6.0). The advice is to set the version the tag names, or to tag the built version.
+@pytest.mark.parametrize("tag, version", [("v0.6.1", "0.6.0"), ("v0.6.0", "0.6")])
+def test_a_tag_of_another_version_fails(tmp_path, tag, version):
+    assert _refused(tag, _dist(tmp_path, version)) == (
+        f"built {version!r}, but the release is tagged {tag!r}; set rocksteady.__version__ to {tag[1:]!r}, or tag the "
+        f"release v{version}")
+
+
+# A tag that names the built version in another spelling, which setuptools normalises: only retagging helps, since
+# setting rocksteady.__version__ to the tag's spelling builds the same normalised version again.
+@pytest.mark.parametrize("tag, version", [("v0.6.0-rc1", "0.6.0rc1"), ("vv0.6.0", "0.6.0")])
+def test_a_tag_that_spells_the_version_another_way_fails(tmp_path, tag, version):
+    assert _refused(tag, _dist(tmp_path, version)) == (
+        f"built {version!r}, but the release is tagged {tag!r}, another spelling of that version; tag the release "
+        f"v{version}")
+
+
+def test_a_tag_that_names_no_version_fails(tmp_path):
+    assert _refused("vnext", _dist(tmp_path, "0.6.0")) == (
+        "built '0.6.0', but the release is tagged 'vnext', which names no version; tag the release v0.6.0")
+
+
+def test_a_tag_without_its_v_fails(tmp_path):
+    assert _refused("0.6.0", _dist(tmp_path, "0.6.0")) == (
+        "release tag '0.6.0' does not start with v; tag the release vX.Y.Z")
 
 
 def test_a_version_that_is_not_pep_440_fails(tmp_path):
-    result = _guard("vsoon", _dist(tmp_path, "soon"))
-    assert result.returncode == 1
-    assert "built 'soon', which is not a version" in result.stderr
+    assert _refused("vsoon", _dist(tmp_path, "soon")) == (
+        "built 'soon', which is not a version; set rocksteady.__version__ to a PEP 440 version")
 
 
 @pytest.mark.parametrize("with_dist, extra", [(False, []), (True, ["more"])])
@@ -72,42 +88,38 @@ def test_other_than_two_arguments_fail(tmp_path, with_dist, extra):
     dist = _dist(tmp_path, "0.6.0")
     result = _guard("v0.6.0", *([dist] if with_dist else []), *extra)
     assert result.returncode == 2
-    assert "usage: python tools/check_release_version.py TAG DIST" in result.stderr
+    assert result.stderr == "usage: python tools/check_release_version.py TAG DIST\n"
 
 
-def test_a_dev_version_fails_at_its_own_tag(tmp_path):
-    result = _guard("v0.6.0.dev1", _dist(tmp_path, "0.6.0.dev1"))
-    assert result.returncode == 1
-    assert "built '0.6.0.dev1', a dev or local version" in result.stderr
+@pytest.mark.parametrize("version", ["0.6.0.dev1", "0.6.0+g1234abc"])
+def test_a_dev_or_local_version_fails_at_its_own_tag(tmp_path, version):
+    assert _refused(f"v{version}", _dist(tmp_path, version)) == (
+        f"built {version!r}, a dev or local version, not a release; set rocksteady.__version__ to a version without "
+        ".devN or +local, and tag the release v<that version>")
 
 
-def test_a_local_version_fails_at_its_own_tag(tmp_path):
-    result = _guard("v0.6.0+g1234abc", _dist(tmp_path, "0.6.0+g1234abc"))
-    assert result.returncode == 1
-    assert "built '0.6.0+g1234abc', a dev or local version" in result.stderr
+@pytest.mark.parametrize("sdists, held", [
+    (["rocksteady-0.5.1.tar.gz"], "rocksteady-0.5.1.tar.gz"),
+    (["rocksteady-0.6.0.tar.gz", "rocksteady-0.6.1.tar.gz"], "rocksteady-0.6.0.tar.gz, rocksteady-0.6.1.tar.gz"),
+    (["other-0.6.0.tar.gz", "rocksteady-0.6.0.tar.gz"], "other-0.6.0.tar.gz, rocksteady-0.6.0.tar.gz"),
+    ([], "no sdist"),
+])
+def test_any_sdists_but_the_one_of_that_version_fail(tmp_path, sdists, held):
+    dist = _dist(tmp_path, "0.6.0", sdists)
+    assert _refused("v0.6.0", dist) == (
+        f"{dist} holds {held}, not rocksteady-0.6.0.tar.gz alone; build the wheel and sdist together, into an empty "
+        "directory")
 
 
-@pytest.mark.parametrize("sdist_versions, held", [(["0.5.1"], "rocksteady-0.5.1.tar.gz"),
-                                                   (["0.6.0", "0.6.1"], "rocksteady-0.6.0.tar.gz, rocksteady-0.6.1.tar.gz"),
-                                                   ([], "no sdist")])
-def test_any_sdists_but_the_one_of_that_version_fail(tmp_path, sdist_versions, held):
-    result = _guard("v0.6.0", _dist(tmp_path, "0.6.0", sdist_versions))
-    assert result.returncode == 1
-    assert f"holds {held}, not rocksteady-0.6.0.tar.gz alone" in result.stderr
-
-
-def test_a_second_wheel_fails(tmp_path):
+@pytest.mark.parametrize("stray", ["rocksteady-0.5.1-py3-none-any.whl", "other-0.6.0-py3-none-any.whl"])
+def test_a_second_wheel_fails(tmp_path, stray):
     dist = _dist(tmp_path, "0.6.0")
-    (dist / "rocksteady-0.5.1-py3-none-any.whl").write_bytes((dist / "rocksteady-0.6.0-py3-none-any.whl").read_bytes())
-    result = _guard("v0.6.0", dist)
-    assert result.returncode == 1
-    assert ("holds rocksteady-0.5.1-py3-none-any.whl, rocksteady-0.6.0-py3-none-any.whl, not one wheel"
-            in result.stderr)
+    (dist / stray).write_bytes((dist / "rocksteady-0.6.0-py3-none-any.whl").read_bytes())
+    held = ", ".join(sorted([stray, "rocksteady-0.6.0-py3-none-any.whl"]))
+    assert _refused("v0.6.0", dist) == f"{dist} holds {held}, not one wheel; build once, into an empty directory"
 
 
 def test_no_wheel_fails(tmp_path):
     dist = _dist(tmp_path, "0.6.0")
     (dist / "rocksteady-0.6.0-py3-none-any.whl").unlink()
-    result = _guard("v0.6.0", dist)
-    assert result.returncode == 1
-    assert "holds no wheel, not one wheel" in result.stderr
+    assert _refused("v0.6.0", dist) == f"{dist} holds no wheel, not one wheel; build once, into an empty directory"
