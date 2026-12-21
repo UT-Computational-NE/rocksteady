@@ -193,10 +193,10 @@ Upgrading from 0.5.1. Behaviour changes to check:
 
 ### Changed
 
-- The license names the Board of Regents, The University of Texas System
-  as copyright holder, in place of UT Computational NE (#187), in LICENSE
-  (bundled in the sdist and the wheel), the README and the docs' copyright.
-  It is still BSD 3-Clause.
+- LICENSE (bundled in the sdist and the wheel), the README and the docs'
+  copyright now name the Board of Regents, The University of Texas System
+  as copyright holder, in place of UT Computational NE (#187). The license
+  is still BSD 3-Clause.
 - `batch.run` takes about 40 % less time per sample, with the same output
   bit for bit (#180). On an 86,400-sample day with a TRIGA-like detector
   (five deviation criteria, three step disturbances, a floor latch), 113 µs
@@ -361,7 +361,11 @@ Upgrading from 0.5.1. Behaviour changes to check:
   the source tree: its license expression is `BSD-3-Clause`, its bundled
   LICENSE has the Board of Regents copyright line, and no requirement is a
   direct URL (#187). The test jobs run it against the editable install,
-  the build job against the wheel.
+  the build job against the wheel. It also fails when the installed license
+  file differs from the LICENSE of the tree the tests run from, as an
+  editable install's does after LICENSE is edited, until it is
+  reinstalled. Each check also runs on distributions the tests build in a
+  temporary directory, with each fault it finds.
 - The build job runs `twine check --strict` on the sdist and the wheel
   (#187).
 - The wall-clock test of `period_origin` pins each accepted form beside a
