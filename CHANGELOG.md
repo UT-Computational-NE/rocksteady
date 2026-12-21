@@ -144,8 +144,7 @@ Upgrading from 0.5.1. Behaviour changes to check:
 - A citation file, `CITATION.cff` (CFF 1.2.0), so that GitHub offers "Cite
   this repository": the author, with affiliation and ORCID, the
   license, the repository, the docs, and the version and release date of
-  the latest release, 0.5.1 (#190). The sdist ships it. Each release sets
-  its `version` and `date-released`.
+  the latest release, 0.5.1 (#190). The sdist ships it.
 - A `.mailmap` that shows the author's two git identities as one,
   Nicholas Patrick Luciano (#190).
 - `Subtype(model=...)`: a subtype fits its segments with a model of its
