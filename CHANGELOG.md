@@ -364,8 +364,8 @@ Upgrading from 0.5.1. Behaviour changes to check:
   the build job against the wheel. Outside an sdist, it also fails when the
   installed license file differs from the LICENSE of the checkout or
   worktree the tests run from, as an editable install's does after LICENSE
-  is edited, until it is reinstalled. Each check also runs on distributions the tests build in a
-  temporary directory, with each fault it finds.
+  is edited, until it is reinstalled. Each check also runs on distributions
+  the tests build in a temporary directory, with each fault it finds.
 - The build job runs `twine check --strict` on the sdist and the wheel
   (#187).
 - The wall-clock test of `period_origin` pins each accepted form beside a
