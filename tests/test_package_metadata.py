@@ -118,7 +118,7 @@ def _citation_problem(dist, root):
         return (f"There is no citation file at {path}: restore CITATION.cff, and keep it listed in MANIFEST.in so "
                 f"that the sdist ships it.")
     with open(path, encoding="utf-8") as f:
-        found = re.search(r'^version:[ \t]+"([^"\\]*)"(?:[ \t]+(?:#.*)?)?$', f.read(), re.M)
+        found = re.search(r'^version:[ \t]+"([^"]*)"(?:[ \t]+(?:#.*)?)?$', f.read(), re.M)
     fix = f"set version to \"{dist.version}\" and date-released to the release's date in {path}"
     if found is None:
         return f"The citation file {path} has no top-level version in double quotes: {fix}."
@@ -257,6 +257,14 @@ def test_a_role_without_the_author_named_in_full_with_the_email_is_found(tmp_pat
         _person_problem(_built(tmp_path, metadata), role))
 
 
+@pytest.mark.parametrize("lines, says", [([], "which it does not have"),
+                                         (["Author-email: Jane Doe <jane@example.org>"],
+                                          "which is ['Jane Doe <jane@example.org>']")])
+def test_the_role_field_found_wanting_is_quoted_or_named_as_missing(tmp_path, lines, says):
+    problem = _person_problem(_built(tmp_path, _without("Author-email") + lines), "Author")
+    assert f"in Author-email, {says}: list" in problem
+
+
 def test_an_author_between_other_authors_passes(tmp_path):
     metadata = _without("Author-email") + [
         'Author-email: "Doe, Jane" <jane@example.org>, Nicholas Patrick Luciano <nicholas.luciano@austin.utexas.edu>, '
@@ -287,7 +295,7 @@ def test_a_citation_file_with_another_version_is_found(tmp_path, line, cited):
 
 
 @pytest.mark.parametrize("line", ["", 'references:\n  - version: "0.0"', '# version: "0.0"', "version:",
-                                  'version:"0.0"'])
+                                  'version:"0.0"', 'version: "0.0"x'])
 def test_a_citation_file_without_a_top_level_version_is_found(tmp_path, line):
     problem = _citation_problem(_built(tmp_path), _cited(tmp_path, CFF.format(version=line)))
     assert 'has no top-level version in double quotes: set version to "0.0"' in problem

@@ -201,7 +201,8 @@ Upgrading from 0.5.1. Behaviour changes to check:
 
 - The package metadata names the author in full, Nicholas Patrick Luciano,
   with an email, as author and as maintainer (#190). The author was
-  "Nicholas Luciano", without an email, and there was no maintainer.
+  "Nicholas Luciano", without an email, and there was no maintainer. The
+  docs name the same author, in place of UT Computational NE.
 - LICENSE (bundled in the sdist and the wheel), the README and the docs'
   copyright now name the Board of Regents, The University of Texas System
   as copyright holder, in place of UT Computational NE (#187). The license
