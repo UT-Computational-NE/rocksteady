@@ -109,17 +109,22 @@ def _person_problem(dist, role):
 
 def _citation_problem(dist, root):
     """
-    What is wrong with the citation file at ``root``, or None: its version must be ``dist``'s. The top-level
-    ``version`` key is read as text, so the test extra needs no YAML parser, and only in double quotes, where YAML
-    reads the text as written (it reads a plain 1.10 as the number 1.1).
+    What is wrong with the citation file at ``root``, or None: its one top-level ``version`` must be ``dist``'s. It
+    is read as text, so the test extra needs no YAML parser, and only in double quotes, where YAML reads the text as
+    written (it reads a plain 1.10 as the number 1.1).
     """
     path = os.path.join(root, "CITATION.cff")
     if not os.path.exists(path):
         return (f"There is no citation file at {path}: restore CITATION.cff, and keep it listed in MANIFEST.in so "
                 f"that the sdist ships it.")
     with open(path, encoding="utf-8") as f:
-        found = re.search(r'^version:[ \t]+"([^"]*)"(?:[ \t]+(?:#.*)?)?$', f.read(), re.M)
+        text = f.read()
     fix = f"set version to \"{dist.version}\" and date-released to the release's date in {path}"
+    keys = len(re.findall(r"^version[ \t]*:", text, re.M))
+    if keys > 1:
+        return f"The citation file {path} has {keys} top-level versions: keep one, {fix}."
+    # A space, not a tab, after the colon: libyaml, which GitHub's parser wraps, refuses a tab there.
+    found = re.search(r'^version:[ ]+"([^"]*)"(?:[ \t]+(?:#.*)?)?$', text, re.M)
     if found is None:
         return f"The citation file {path} has no top-level version in double quotes: {fix}."
     cited = found.group(1)
@@ -280,14 +285,15 @@ def _cited(tmp_path, text):
 CFF = "cff-version: 1.2.0\ntitle: rocksteady\n{version}\ndate-released: 2026-10-24\n"
 
 
-@pytest.mark.parametrize("line", ['version: "0.0"', 'version:   "0.0"  # the release'])
+@pytest.mark.parametrize("line", ['version: "0.0"', 'version:   "0.0"  # the release', 'version: "0.0" # "0.1"',
+                                  'version: "0.0"   '])
 def test_the_citation_file_with_the_distributions_version_passes(tmp_path, line):
     dist = _built(tmp_path)
     assert _citation_problem(dist, _cited(tmp_path, CFF.format(version=line))) is None
 
 
 @pytest.mark.parametrize("line, cited", [('version: "0.1"', "0.1"), ('version: "0.0.0"', "0.0.0"),
-                                         ('version: "0.0.dev1"', "0.0.dev1")])
+                                         ('version: "0.0.dev1"', "0.0.dev1"), ('version: "0"', "0")])
 def test_a_citation_file_with_another_version_is_found(tmp_path, line, cited):
     problem = _citation_problem(_built(tmp_path), _cited(tmp_path, CFF.format(version=line)))
     assert f"gives version {cited!r}, but rocksteady 0.0" in problem
@@ -295,7 +301,7 @@ def test_a_citation_file_with_another_version_is_found(tmp_path, line, cited):
 
 
 @pytest.mark.parametrize("line", ["", 'references:\n  - version: "0.0"', '# version: "0.0"', "version:",
-                                  'version:"0.0"', 'version: "0.0"x'])
+                                  'version:"0.0"', 'version: "0.0"x', 'version:\t"0.0"'])
 def test_a_citation_file_without_a_top_level_version_is_found(tmp_path, line):
     problem = _citation_problem(_built(tmp_path), _cited(tmp_path, CFF.format(version=line)))
     assert 'has no top-level version in double quotes: set version to "0.0"' in problem
@@ -306,6 +312,13 @@ def test_a_citation_file_version_not_in_double_quotes_is_found(tmp_path, line):
     """YAML reads a plain 0.0 as a number, and 1.10 as 1.1: GitHub would cite that, whatever the text says."""
     problem = _citation_problem(_built(tmp_path), _cited(tmp_path, CFF.format(version=line)))
     assert 'has no top-level version in double quotes: set version to "0.0"' in problem
+
+
+@pytest.mark.parametrize("second", ['version: "0.1"', "version : 0.1"])
+def test_a_citation_file_with_two_top_level_versions_is_found(tmp_path, second):
+    """A YAML parser that allows a repeated key reads the last; neither may stand for the file's version."""
+    problem = _citation_problem(_built(tmp_path), _cited(tmp_path, CFF.format(version='version: "0.0"\n' + second)))
+    assert 'has 2 top-level versions: keep one, set version to "0.0"' in problem
 
 
 def test_a_missing_citation_file_is_found(tmp_path):

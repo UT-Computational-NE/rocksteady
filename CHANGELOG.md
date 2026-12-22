@@ -379,7 +379,8 @@ Upgrading from 0.5.1. Behaviour changes to check:
 - `tests/test_package_metadata.py` also checks that the installed
   distribution names Nicholas Patrick Luciano, with the email, as author
   and as maintainer, and that the citation file at the root of the
-  checkout or sdist gives the installed distribution's version (#190).
+  checkout or sdist gives the installed distribution's version, in double
+  quotes, as its one top-level `version` (#190).
 - The build job runs `twine check --strict` on the sdist and the wheel
   (#187).
 - The wall-clock test of `period_origin` pins each accepted form beside a
