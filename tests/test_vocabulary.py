@@ -1,12 +1,16 @@
-"""No always-wrong phrase from GLOSSARY.md's avoided terms in the docs, docstrings or examples (#56, #73, #81, #84,
-#89)."""
+"""No always-wrong phrase from GLOSSARY.md's avoided terms in the docs, docstrings, examples or community files (#56,
+#73, #81, #84, #89, #191)."""
 
 import glob
 import os
 import re
 from typing import NamedTuple
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# An unpacked sdist has PKG-INFO at its root, a checkout does not. It ships none of the community files.
+IN_SDIST = os.path.exists(os.path.join(ROOT, "PKG-INFO"))
 
 
 class _Avoided(NamedTuple):
@@ -50,9 +54,10 @@ FLAGGED_BY_CHOICE = {
     "Within a tolerance band of the sensor": ("within a tolerance", "Within the sensor's tolerance band"),
 }
 
-#: Prose the users read. GLOSSARY.md (which lists the avoided terms) and CHANGELOG.md (history) are not scanned.
+#: Prose the users and contributors read. GLOSSARY.md (which lists the avoided terms) and CHANGELOG.md (history) are
+#: not scanned.
 SCANNED = ["README.md", "src/**/*.py", "docs/source/**/*.md", "docs/source/**/*.rst", "docs/source/**/*.py",
-           "examples/**/*.py"]
+           "examples/**/*.py", "CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "SECURITY.md", ".github/**/*.md"]
 
 
 #: Between two words of a phrase: spaces, or one line break with the next line's indent and comment marker.
@@ -252,9 +257,22 @@ def test_case_folded_letters_are_reported_not_raised():
         (2, AVOIDED["sample period"].use_instead)]
 
 
+def _scanned_files():
+    """The paths of the files ``SCANNED`` names, sorted, without those of a local docs build."""
+    return sorted({p for pattern in SCANNED for p in glob.glob(os.path.join(ROOT, pattern), recursive=True)
+                   if "_build" not in p.split(os.sep)})
+
+
+@pytest.mark.skipif(IN_SDIST, reason="an sdist ships none of the community files")
+def test_the_scan_reads_the_community_files():
+    scanned = {os.path.relpath(p, ROOT) for p in _scanned_files()}
+    community = {"CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "SECURITY.md", ".github/PULL_REQUEST_TEMPLATE.md",
+                 ".github/ISSUE_TEMPLATE/bug_report.md", ".github/ISSUE_TEMPLATE/feature_request.md"}
+    assert community - scanned == set()
+
+
 def test_docs_and_docstrings_avoid_always_wrong_phrases():
-    files = sorted({p for pattern in SCANNED for p in glob.glob(os.path.join(ROOT, pattern), recursive=True)
-                    if "_build" not in p.split(os.sep)})
+    files = _scanned_files()
     assert files, f"nothing to scan under {ROOT}"
     hits = []
     for path in files:
