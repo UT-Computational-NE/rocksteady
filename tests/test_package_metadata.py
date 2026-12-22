@@ -120,11 +120,10 @@ def _citation_problem(dist, root):
     with open(path, encoding="utf-8") as f:
         text = f.read()
     fix = f"set version to \"{dist.version}\" and date-released to the release's date in {path}"
-    keys = len(re.findall(r"^version[ \t]*:", text, re.M))
+    keys = len(re.findall(r"""^(?:version|"version"|'version')[ \t]*:""", text, re.M))
     if keys > 1:
         return f"The citation file {path} has {keys} top-level versions: keep one, {fix}."
-    # A space, not a tab, after the colon: libyaml, which GitHub's parser wraps, refuses a tab there.
-    found = re.search(r'^version:[ ]+"([^"]*)"(?:[ \t]+(?:#.*)?)?$', text, re.M)
+    found = re.search(r'^version:[ \t]+"([^"]*)"(?:[ \t]+(?:#.*)?)?$', text, re.M)
     if found is None:
         return f"The citation file {path} has no top-level version in double quotes: {fix}."
     cited = found.group(1)
@@ -286,7 +285,7 @@ CFF = "cff-version: 1.2.0\ntitle: rocksteady\n{version}\ndate-released: 2026-10-
 
 
 @pytest.mark.parametrize("line", ['version: "0.0"', 'version:   "0.0"  # the release', 'version: "0.0" # "0.1"',
-                                  'version: "0.0"   '])
+                                  'version: "0.0"   ', 'version:\t"0.0"'])
 def test_the_citation_file_with_the_distributions_version_passes(tmp_path, line):
     dist = _built(tmp_path)
     assert _citation_problem(dist, _cited(tmp_path, CFF.format(version=line))) is None
@@ -301,7 +300,7 @@ def test_a_citation_file_with_another_version_is_found(tmp_path, line, cited):
 
 
 @pytest.mark.parametrize("line", ["", 'references:\n  - version: "0.0"', '# version: "0.0"', "version:",
-                                  'version:"0.0"', 'version: "0.0"x', 'version:\t"0.0"'])
+                                  'version:"0.0"', 'version: "0.0"x'])
 def test_a_citation_file_without_a_top_level_version_is_found(tmp_path, line):
     problem = _citation_problem(_built(tmp_path), _cited(tmp_path, CFF.format(version=line)))
     assert 'has no top-level version in double quotes: set version to "0.0"' in problem
@@ -314,7 +313,7 @@ def test_a_citation_file_version_not_in_double_quotes_is_found(tmp_path, line):
     assert 'has no top-level version in double quotes: set version to "0.0"' in problem
 
 
-@pytest.mark.parametrize("second", ['version: "0.1"', "version : 0.1"])
+@pytest.mark.parametrize("second", ['version: "0.1"', "version : 0.1", '"version": "0.1"', "'version' : 0.1"])
 def test_a_citation_file_with_two_top_level_versions_is_found(tmp_path, second):
     """A YAML parser that allows a repeated key reads the last; neither may stand for the file's version."""
     problem = _citation_problem(_built(tmp_path), _cited(tmp_path, CFF.format(version='version: "0.0"\n' + second)))
