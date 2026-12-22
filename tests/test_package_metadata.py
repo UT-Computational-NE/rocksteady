@@ -26,6 +26,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IN_SDIST = os.path.exists(os.path.join(ROOT, "PKG-INFO"))
 COPYRIGHT = "Copyright (c) 2026, Board of Regents, The University of Texas System"
 AUTHOR = ("Nicholas Patrick Luciano", "nicholas.luciano@austin.utexas.edu")
+DOCS_URL = "https://rocksteady.readthedocs.io"
+DOCUMENTATION = f"Documentation, {DOCS_URL}"
 
 
 @pytest.fixture(name="dist", scope="module")
@@ -132,6 +134,15 @@ def _citation_problem(dist, root):
     return None
 
 
+def _documentation_url_problem(dist):
+    """What is wrong with ``dist``'s project URLs, or None. PyPI shows a Documentation URL in the page's sidebar."""
+    urls = dist.metadata.get_all("Project-URL") or []
+    if DOCUMENTATION not in urls:
+        return (f"{_which(dist)} has the project URLs {urls}, without {DOCUMENTATION!r}: keep Documentation = "
+                f"\"{DOCS_URL}\" in the [project.urls] table of pyproject.toml.")
+    return None
+
+
 def _tree_license():
     with open(os.path.join(ROOT, "LICENSE"), encoding="utf-8") as f:
         return f.read()
@@ -181,13 +192,20 @@ def test_no_requirement_is_a_direct_url(dist):
     assert problem is None, problem
 
 
+def test_the_documentation_url_is_a_project_url(dist):
+    problem = _documentation_url_problem(dist)
+    assert problem is None, problem
+
+
 # The checks, on distributions built in a temporary directory: each passes the good one and finds each fault.
 
 GOOD_METADATA = ["Metadata-Version: 2.4", "Name: rocksteady", "Version: 0.0",
                  "Author-email: Nicholas Patrick Luciano <nicholas.luciano@austin.utexas.edu>",
                  "Maintainer-email: Nicholas Patrick Luciano <nicholas.luciano@austin.utexas.edu>",
-                 "License-Expression: BSD-3-Clause", "License-File: LICENSE", "Requires-Dist: numpy>=1.22",
-                 'Requires-Dist: pytest; extra == "test"']
+                 "License-Expression: BSD-3-Clause", "License-File: LICENSE",
+                 "Project-URL: Homepage, https://github.com/UT-Computational-NE/rocksteady",
+                 f"Project-URL: {DOCUMENTATION}", "Project-URL: Issues, https://example.org/issues",
+                 "Requires-Dist: numpy>=1.22", 'Requires-Dist: pytest; extra == "test"']
 GOOD_LICENSE = f"BSD 3-Clause License\n\n{COPYRIGHT}\n\nRedistribution and use ...\n"
 
 
@@ -208,7 +226,8 @@ def _without(field):
 def test_the_checks_pass_a_good_distribution(tmp_path):
     dist = _built(tmp_path)
     assert [_expression_problem(dist), _license_file_problem(dist), _stale_license_problem(dist, GOOD_LICENSE),
-            _direct_url_problem(dist), _person_problem(dist, "Author"), _person_problem(dist, "Maintainer")] == [None] * 6
+            _direct_url_problem(dist), _documentation_url_problem(dist), _person_problem(dist, "Author"),
+            _person_problem(dist, "Maintainer")] == [None] * 7
 
 
 @pytest.mark.parametrize("expression", [None, "MIT", "BSD-3-Clause OR MIT"])
@@ -322,3 +341,16 @@ def test_a_citation_file_with_two_top_level_versions_is_found(tmp_path, second):
 
 def test_a_missing_citation_file_is_found(tmp_path):
     assert "There is no citation file" in _citation_problem(_built(tmp_path), tmp_path)
+
+
+@pytest.mark.parametrize("url", [None, f"Documentation, {DOCS_URL}/en/latest", f"Docs, {DOCS_URL}"])
+def test_a_missing_or_other_documentation_url_is_found_among_others(tmp_path, url):
+    """The Documentation URL sits between two other project URLs; ``url`` takes its place, or nothing does."""
+    i = GOOD_METADATA.index(f"Project-URL: {DOCUMENTATION}")
+    assert [GOOD_METADATA[i - 1][:12], GOOD_METADATA[i + 1][:12]] == ["Project-URL:"] * 2
+    metadata = GOOD_METADATA[:i] + ([] if url is None else [f"Project-URL: {url}"]) + GOOD_METADATA[i + 1:]
+    assert f"without {DOCUMENTATION!r}" in _documentation_url_problem(_built(tmp_path, metadata))
+
+
+def test_a_distribution_without_project_urls_is_found(tmp_path):
+    assert f"without {DOCUMENTATION!r}" in _documentation_url_problem(_built(tmp_path, _without("Project-URL")))

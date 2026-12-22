@@ -1,0 +1,49 @@
+name: publish
+
+# Uploads a published GitHub Release to PyPI as rocksteady. PyPI's trusted publisher names this file and the
+# environment `pypi` (#192), so renaming either breaks the upload. No token or secret is stored: the upload job proves
+# who it is with a short-lived OpenID Connect token.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install build packaging twine
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      # The version comes from rocksteady.__version__, not from the tag, and a version on PyPI is permanent: refuse
+      # anything but the tag's own version, and a dev or local version, before any upload.
+      - name: Check that the built version is the release tag's
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: python tools/check_release_version.py "$TAG" dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  upload:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/rocksteady/
+    permissions:
+      id-token: write  # trusted publishing: the OpenID Connect token PyPI checks
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

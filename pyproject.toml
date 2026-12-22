@@ -34,6 +34,7 @@ dev = ["rocksteady[docs,test,typecheck,lint]", "build"]
 
 [project.urls]
 Homepage = "https://github.com/UT-Computational-NE/rocksteady"
+Documentation = "https://rocksteady.readthedocs.io"
 Issues = "https://github.com/UT-Computational-NE/rocksteady/issues"
 Changelog = "https://github.com/UT-Computational-NE/rocksteady/blob/main/CHANGELOG.md"
 

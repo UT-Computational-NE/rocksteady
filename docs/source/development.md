@@ -2,7 +2,7 @@
 
 ```{include} ../../README.md
 :start-after: "## Development"
-:end-before: "## License"
+:end-before: "## Acknowledgments"
 ```
 
 Build these docs locally:

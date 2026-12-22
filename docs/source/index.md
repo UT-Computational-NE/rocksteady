@@ -35,3 +35,10 @@ references
 changelog
 development
 ```
+
+## Acknowledgments
+
+```{include} ../../README.md
+:start-after: "## Acknowledgments"
+:end-before: "## License"
+```

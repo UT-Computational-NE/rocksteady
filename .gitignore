@@ -8,3 +8,4 @@ build/
 *.pdf
 docs/_build/
 .claude/worktrees/
+.claude/settings.local.json

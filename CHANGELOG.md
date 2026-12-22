@@ -147,6 +147,9 @@ Upgrading from 0.5.1. Behaviour changes to check:
   the latest release, 0.5.1 (#190). The sdist ships it.
 - A `.mailmap` that shows the author's two git identities as one,
   Nicholas Patrick Luciano (#190).
+- The package's project URLs list the documentation,
+  https://rocksteady.readthedocs.io, which PyPI shows in the package page's
+  sidebar (#188).
 - `Subtype(model=...)`: a subtype fits its segments with a model of its
   own instead of its state's, in `optimal_segments` (a pulse fitted with a
   parabola among transients fitted with a line, say). With `"bic"`, such a
@@ -335,6 +338,10 @@ Upgrading from 0.5.1. Behaviour changes to check:
 
 ### Documentation
 
+- An Acknowledgments section in the README and on the docs front page:
+  rocksteady was developed at The University of Texas at Austin with
+  funding from the State of Texas through the Texas Nuclear Digital Twin
+  Program (#188).
 - `docs/adr/0003-the-board-of-regents-holds-the-copyright.md`: why the
   Board of Regents holds the copyright under BSD 3-Clause, that
   rocksteady was never released under MIT, and why tags v0.2.0 to v0.5.1
@@ -376,6 +383,8 @@ Upgrading from 0.5.1. Behaviour changes to check:
   worktree the tests run from, as an editable install's does after LICENSE
   is edited, until it is reinstalled. Each check also runs on distributions
   the tests build in a temporary directory, with each fault it finds.
+  The tests also check that the project URLs include Documentation,
+  https://rocksteady.readthedocs.io (#188).
 - `tests/test_package_metadata.py` also checks that the installed
   distribution names Nicholas Patrick Luciano, with the email, as author
   and as maintainer, and that the citation file at the root of the
