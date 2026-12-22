@@ -40,4 +40,5 @@ development
 
 ```{include} ../../README.md
 :start-after: "## Acknowledgments"
+:end-before: "## License"
 ```

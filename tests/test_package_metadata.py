@@ -212,8 +212,9 @@ def test_a_direct_url_requirement_is_found_among_others(tmp_path):
 
 @pytest.mark.parametrize("url", [None, f"Documentation, {DOCS_URL}/en/latest", f"Docs, {DOCS_URL}"])
 def test_a_missing_or_other_documentation_url_is_found_among_others(tmp_path, url):
-    """The Documentation URL is the middle of three; ``url`` takes its place, or nothing does."""
+    """The Documentation URL sits between two other project URLs; ``url`` takes its place, or nothing does."""
     i = GOOD_METADATA.index(f"Project-URL: {DOCUMENTATION}")
+    assert [GOOD_METADATA[i - 1][:12], GOOD_METADATA[i + 1][:12]] == ["Project-URL:"] * 2
     metadata = GOOD_METADATA[:i] + ([] if url is None else [f"Project-URL: {url}"]) + GOOD_METADATA[i + 1:]
     assert f"without {DOCUMENTATION!r}" in _documentation_url_problem(_built(tmp_path, metadata))
 

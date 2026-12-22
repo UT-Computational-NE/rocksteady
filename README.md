@@ -568,12 +568,12 @@ To run an unpacked sdist's tests against an installed rocksteady (as a packager 
 
 See [CHANGELOG.md](https://github.com/UT-Computational-NE/rocksteady/blob/main/CHANGELOG.md) for changes between versions.
 
-## License
-
-BSD 3-Clause, copyright the Board of Regents, The University of Texas System. See
-[LICENSE](https://github.com/UT-Computational-NE/rocksteady/blob/main/LICENSE).
-
 ## Acknowledgments
 
 Developed at The University of Texas at Austin with funding from the State of Texas through the Texas Nuclear Digital
 Twin Program.
+
+## License
+
+BSD 3-Clause, copyright the Board of Regents, The University of Texas System. See
+[LICENSE](https://github.com/UT-Computational-NE/rocksteady/blob/main/LICENSE).
