@@ -22,7 +22,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # An unpacked sdist has PKG-INFO at its root, a checkout does not (as in tests/test_import_source.py).
 IN_SDIST = os.path.exists(os.path.join(ROOT, "PKG-INFO"))
 COPYRIGHT = "Copyright (c) 2026, Board of Regents, The University of Texas System"
-DOCUMENTATION = "Documentation, https://rocksteady.readthedocs.io"
+DOCS_URL = "https://rocksteady.readthedocs.io"
+DOCUMENTATION = f"Documentation, {DOCS_URL}"
 
 
 @pytest.fixture(name="dist", scope="module")
@@ -94,7 +95,7 @@ def _documentation_url_problem(dist):
     urls = dist.metadata.get_all("Project-URL") or []
     if DOCUMENTATION not in urls:
         return (f"{_which(dist)} has the project URLs {urls}, without {DOCUMENTATION!r}: keep Documentation = "
-                f"\"https://rocksteady.readthedocs.io\" in the [project.urls] table of pyproject.toml.")
+                f"\"{DOCS_URL}\" in the [project.urls] table of pyproject.toml.")
     return None
 
 
@@ -144,8 +145,9 @@ def test_the_documentation_url_is_a_project_url(dist):
 # The checks, on distributions built in a temporary directory: each passes the good one and finds each fault.
 
 GOOD_METADATA = ["Metadata-Version: 2.4", "Name: rocksteady", "Version: 0.0", "License-Expression: BSD-3-Clause",
-                 "License-File: LICENSE", f"Project-URL: {DOCUMENTATION}", "Requires-Dist: numpy>=1.22",
-                 'Requires-Dist: pytest; extra == "test"']
+                 "License-File: LICENSE", "Project-URL: Homepage, https://github.com/UT-Computational-NE/rocksteady",
+                 f"Project-URL: {DOCUMENTATION}", "Project-URL: Issues, https://example.org/issues",
+                 "Requires-Dist: numpy>=1.22", 'Requires-Dist: pytest; extra == "test"']
 GOOD_LICENSE = f"BSD 3-Clause License\n\n{COPYRIGHT}\n\nRedistribution and use ...\n"
 
 
@@ -208,9 +210,13 @@ def test_a_direct_url_requirement_is_found_among_others(tmp_path):
     assert f"instead of {[direct]!r}" in _direct_url_problem(_built(tmp_path, metadata))
 
 
-
-@pytest.mark.parametrize("url", [None, "Documentation, https://rocksteady.readthedocs.io/en/latest",
-                                 "Docs, https://rocksteady.readthedocs.io"])
-def test_a_missing_or_other_documentation_url_is_found(tmp_path, url):
-    metadata = _without("Project-URL") + ([] if url is None else [f"Project-URL: {url}"])
+@pytest.mark.parametrize("url", [None, f"Documentation, {DOCS_URL}/en/latest", f"Docs, {DOCS_URL}"])
+def test_a_missing_or_other_documentation_url_is_found_among_others(tmp_path, url):
+    """The Documentation URL is the middle of three; ``url`` takes its place, or nothing does."""
+    i = GOOD_METADATA.index(f"Project-URL: {DOCUMENTATION}")
+    metadata = GOOD_METADATA[:i] + ([] if url is None else [f"Project-URL: {url}"]) + GOOD_METADATA[i + 1:]
     assert f"without {DOCUMENTATION!r}" in _documentation_url_problem(_built(tmp_path, metadata))
+
+
+def test_a_distribution_without_project_urls_is_found(tmp_path):
+    assert f"without {DOCUMENTATION!r}" in _documentation_url_problem(_built(tmp_path, _without("Project-URL")))
