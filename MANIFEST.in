@@ -1,4 +1,4 @@
-include CHANGELOG.md
+include CHANGELOG.md CITATION.cff
 # Every file under tests/ (CI's build job checks the sdist against `git ls-files tests`), none compiled.
 graft tests
 recursive-include examples *.py

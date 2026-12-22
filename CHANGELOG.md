@@ -141,6 +141,12 @@ Upgrading from 0.5.1. Behaviour changes to check:
 
 ### Added
 
+- A citation file, `CITATION.cff` (CFF 1.2.0), so that GitHub offers "Cite
+  this repository": the author, with affiliation and ORCID, the
+  license, the repository, the docs, and the version and release date of
+  the latest release, 0.5.1 (#190). The sdist ships it.
+- A `.mailmap` that shows the author's two git identities as one,
+  Nicholas Patrick Luciano (#190).
 - The package's project URLs list the documentation,
   https://rocksteady.readthedocs.io, which PyPI shows in the package page's
   sidebar (#188).
@@ -196,6 +202,10 @@ Upgrading from 0.5.1. Behaviour changes to check:
 
 ### Changed
 
+- The package metadata names the author in full, Nicholas Patrick Luciano,
+  with an email, as author and as maintainer (#190). The author was
+  "Nicholas Luciano", without an email, and there was no maintainer. The
+  docs name the same author, in place of UT Computational NE.
 - LICENSE (bundled in the sdist and the wheel), the README and the docs'
   copyright now name the Board of Regents, The University of Texas System
   as copyright holder, in place of UT Computational NE (#187). The license
@@ -375,6 +385,11 @@ Upgrading from 0.5.1. Behaviour changes to check:
   the tests build in a temporary directory, with each fault it finds.
   The tests also check that the project URLs include Documentation,
   https://rocksteady.readthedocs.io (#188).
+- `tests/test_package_metadata.py` also checks that the installed
+  distribution names Nicholas Patrick Luciano, with the email, as author
+  and as maintainer, and that the citation file at the root of the
+  checkout or sdist gives the installed distribution's version, in double
+  quotes, as its one top-level `version` (#190).
 - The build job runs `twine check --strict` on the sdist and the wheel
   (#187).
 - The wall-clock test of `period_origin` pins each accepted form beside a

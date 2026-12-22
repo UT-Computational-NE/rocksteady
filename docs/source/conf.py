@@ -3,7 +3,7 @@
 import rocksteady
 
 project = "rocksteady"
-author = "UT Computational NE"
+author = "Nicholas Patrick Luciano"
 copyright = "2026, Board of Regents, The University of Texas System"
 release = rocksteady.__version__
 version = release
