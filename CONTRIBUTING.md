@@ -19,14 +19,14 @@ up an environment, running the tests and building the docs.
 ## Run the checks
 
 [`tools/check.sh`](tools/check.sh) runs the fast checks that CI runs: the tests without the slow ones, mypy, lint
-and the strict docs build. A pull request needs them to pass.
+and the strict docs build. Run it before you open a pull request; CI runs these checks, and more, on each pull
+request.
 
 ## Use the project's vocabulary
 
 [`GLOSSARY.md`](GLOSSARY.md) defines the words rocksteady uses for its concepts, and the words it avoids. For
 example, a sample has a label and a segment has a state. `tests/test_vocabulary.py`, one of the tests that
-`tools/check.sh` runs, fails when the docs, the docstrings, the examples or these community files use a phrase from
-its list of phrases that the glossary avoids and that are always wrong.
+`tools/check.sh` runs, fails on some uses of the phrases that the glossary avoids.
 
 ## Record a change in behaviour
 

@@ -1,7 +1,7 @@
 ---
 name: Bug report
 about: rocksteady gives a wrong result, raises an error it should not, or crashes
-labels: ["bug", "needs-triage"]
+labels: bug, needs-triage
 ---
 
 ## Versions

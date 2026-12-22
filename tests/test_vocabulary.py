@@ -8,6 +8,8 @@ from typing import NamedTuple
 
 import pytest
 
+import rocksteady
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # An unpacked sdist has PKG-INFO at its root, a checkout does not. It ships none of the community files.
 IN_SDIST = os.path.exists(os.path.join(ROOT, "PKG-INFO"))
@@ -264,11 +266,22 @@ def _scanned_files():
 
 
 @pytest.mark.skipif(IN_SDIST, reason="an sdist ships none of the community files")
-def test_the_scan_reads_the_community_files():
+def test_the_scanned_files_include_the_community_files():
     scanned = {os.path.relpath(p, ROOT) for p in _scanned_files()}
     community = {"CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "SECURITY.md", ".github/PULL_REQUEST_TEMPLATE.md",
                  ".github/ISSUE_TEMPLATE/bug_report.md", ".github/ISSUE_TEMPLATE/feature_request.md"}
     assert community - scanned == set()
+
+
+def test_the_community_files_check_is_skipped_in_an_sdist_only():
+    """
+    IN_SDIST is checked against where rocksteady is imported from: a checkout's src/ (pyproject.toml's pythonpath),
+    and in an sdist run with ``-o pythonpath=``, the installed package (tests/test_import_source.py checks both).
+    """
+    assert IN_SDIST is not rocksteady.__file__.startswith(os.path.join(ROOT, "src") + os.sep), rocksteady.__file__
+    skips = [m for m in getattr(test_the_scanned_files_include_the_community_files, "pytestmark", [])
+             if m.name == "skipif"]
+    assert [m.args for m in skips] == [(IN_SDIST,)]
 
 
 def test_docs_and_docstrings_avoid_always_wrong_phrases():

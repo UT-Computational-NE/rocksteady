@@ -1,7 +1,7 @@
 ---
 name: Feature request
 about: A change or an addition to what rocksteady does
-labels: ["enhancement", "needs-triage"]
+labels: enhancement, needs-triage
 ---
 
 ## The problem
