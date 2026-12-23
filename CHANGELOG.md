@@ -8,16 +8,17 @@ their own, reports by subtype and soft count caps (#57, #58, #59);
 transients joined to their neighbours' levels with `join_transients=True`
 (#179); `batch.run` in about 40 % less time per sample on one machine,
 with the same output (#180); periods of numeric times worked out in exact
-arithmetic (#155, #165); an aware `period_origin` converted to the
-index's zone (#144, #159). Breaking: `count_by_period`, `optimal_segments`
-and `OptimalSegmentation.counts` refuse by name a `per` or
-`period_origin` that is NaT, a numeric `period_origin` that is not
-finite, a time as `per` or `period_origin` of numeric times, and an
-aware `period_origin` string without a whole date (#138, #144, #154,
-#159, #163); `count_by_period` and `optimal_segments` refuse a `per` that
-gives a sample a period number of `2**53` or more (#155, #165); and a
-criterion's `relative`, and two `Timing` options, must be `True` or
-`False` (#178). The Board of Regents,
+arithmetic (#155, #165); with an aware `DatetimeIndex`, an aware
+`period_origin` converted to the index's zone (#144, #159). Breaking:
+`count_by_period`, `optimal_segments` and `OptimalSegmentation.counts`
+refuse by name a `per` or `period_origin` that is NaT, a numeric
+`period_origin` that is not finite, a time as `per` or `period_origin` of
+numeric times, and an aware `period_origin` string without a whole date
+(#138, #144, #154, #159, #163); with numeric times, `count_by_period` and
+`optimal_segments` refuse a `per` that gives a sample a period number of
+`2**53` or more in magnitude, counted from the period start in
+`[0, per)` (#155, #165); and a criterion's `relative`, and two `Timing`
+options, must be `True` or `False` (#178). The Board of Regents,
 The University of Texas System is named as copyright holder (#187); the
 author is named in full, with a citation file (#190); the funding is
 acknowledged (#188); and the repository has a code of conduct, a security
@@ -151,23 +152,28 @@ Upgrading from 0.5.1. Behaviour changes to check:
   `metrics.stats_by_segment` (#58). Code that reads these columns by
   position, or compares whole frames, needs updating. The printed table of
   segments gains a `subtype` column only when some segment has a subtype.
-- A model spec keyed by state may have a `"subtypes"` key (#57), so the
-  `ValueError` for any other key reads "a state-keyed model spec may only
-  have keys ['indeterminate', 'steady', 'transient'] and 'subtypes', with
-  at least one state, got [...]"; 0.5.1's read "... may only have keys
+- A model spec keyed by state may have a `"subtypes"` key (#57) and a
+  `"join_transients"` key (#179), so the `ValueError` for any other key
+  reads "a state-keyed model spec may only have keys ['indeterminate',
+  'steady', 'transient'], 'subtypes' and 'join_transients', with at least
+  one state, got [...]"; 0.5.1's read "... may only have keys
   ['indeterminate', 'steady', 'transient'], got [...]". Matching "a
   state-keyed model spec may only have keys" still works.
+- `Subtype` has a new seventh field, `model` (None unless given; #57),
+  which shows in its `repr` and in `dataclasses.asdict`, and makes
+  `dataclasses.astuple` seven items long.
 - `OptimalSegmentation` has two new fields, `models` and `overflow`, after
   `subtypes`, and its `info` holds `"overflow_cost"` and
-  `"free_parameter_cost"` (#57, #59, #179). `n_fits` can be lower, and
-  `info["upper_bound"]` finite where it was infinite (#175).
+  `"free_parameter_cost"` (#57, #59, #179). `n_fits` can be lower (or
+  higher with `first_order` and `y0` fixed, whose segments are no longer
+  pruned), and `info["upper_bound"]` finite where it was infinite (#175).
 - `optimal_segments` with `first_order` and `y0` fixed returns the optimum
   where 0.5.1 could return a segmentation that cost more, and can take many
   times longer (#175; see Fixed).
 - `StepChange.update`, given a value numpy cannot store as a float64
   (`"x"`), raises on that call and leaves the value out of its history
   (#180). 0.5.1 kept it, and raised once the history was full and on every
-  call until the value left it, so the flags after it differ too. The
+  call until the value left it, so the flags after it can differ too. The
   detector gives `StepChange` floats only.
 - Otherwise, every call returns what 0.5.1 returned and raises where 0.5.1
   raised.
@@ -259,8 +265,8 @@ Upgrading from 0.5.1. Behaviour changes to check:
   cannot store as a float64 (`"x"`; `None` is stored as NaN, as before),
   given to `StepChange.update` directly, raises on that call and is left
   out of the history. 0.5.1 kept it, and raised once the history was full
-  and on every call until the value left it, so the flags after it differ
-  too. The detector gives `StepChange` floats only.
+  and on every call until the value left it, so the flags after it can
+  differ too. The detector gives `StepChange` floats only.
 - With an aware `DatetimeIndex`, an aware `period_origin` in another zone
   is converted to the index's zone before periods start on its wall clock,
   so the same instant in any zone starts the same periods. It was read on
@@ -512,6 +518,9 @@ Upgrading from 0.5.1. Behaviour changes to check:
   have a space before the version). Markers are not evaluated, so a
   requirement whose marker is false still counts as needed, and an
   installed dependency's extras are not checked (#153).
+- `tools/check.sh` keeps the number of its pytest arguments, not a yes or
+  no worked out in a subshell, to tell a selection from the full run, with
+  no behaviour change (#95).
 - mypy also checks the bodies of functions without annotations
   (`check_untyped_defs`); the one finding needed a `cast`, with no
   behaviour change (#98).

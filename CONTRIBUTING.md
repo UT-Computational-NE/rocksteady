@@ -30,7 +30,8 @@ example, a sample has a label and a segment has a state. `tests/test_vocabulary.
 
 ## Record a change in behaviour
 
-A change in behaviour gets an entry under "Unreleased" in [`CHANGELOG.md`](CHANGELOG.md).
+A change in behaviour gets an entry under "Unreleased" in [`CHANGELOG.md`](CHANGELOG.md). After a release there
+is no such section: the first entry adds it, above the latest release.
 
 ## Review
 
