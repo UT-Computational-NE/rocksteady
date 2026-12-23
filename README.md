@@ -21,7 +21,7 @@ Documentation: https://rocksteady.readthedocs.io
 ## Install
 
 ```
-pip install "rocksteady @ git+https://github.com/UT-Computational-NE/rocksteady.git@v0.5.1"
+pip install "rocksteady @ git+https://github.com/UT-Computational-NE/rocksteady.git@v0.6.0"
 ```
 
 Python 3.10 or later, with numpy, pandas and python-dateutil; all three

@@ -8,5 +8,6 @@ Closes #
 
 ## Checklist
 
-- [ ] `CHANGELOG.md` has an entry under "Unreleased", if behaviour changes.
+- [ ] `CHANGELOG.md` has an entry under "Unreleased" (added above the latest release if missing), if behaviour
+      changes.
 - [ ] `tools/check.sh` passes.

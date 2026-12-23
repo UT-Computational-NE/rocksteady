@@ -12,5 +12,5 @@ authors:
 license: BSD-3-Clause
 repository-code: "https://github.com/UT-Computational-NE/rocksteady"
 url: "https://rocksteady.readthedocs.io"
-version: "0.5.1"
-date-released: 2026-10-24
+version: "0.6.0"
+date-released: 2026-12-23
