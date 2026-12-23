@@ -25,6 +25,17 @@ IN_SDIST = os.path.exists(os.path.join(ROOT, "PKG-INFO"))
 checkout_only = pytest.mark.skipif(IN_SDIST, reason="an sdist's tests run against an installed package")
 
 
+def assert_skipped_in_an_sdist_only(test):
+    """
+    ``test``, of any test module, has one skip, on IN_SDIST, and IN_SDIST agrees with where rocksteady is imported
+    from: a checkout's src/ (pyproject.toml's pythonpath), and in an sdist run with ``-o pythonpath=``, the installed
+    package (the tests below check both).
+    """
+    assert IN_SDIST is not rocksteady.__file__.startswith(SRC), rocksteady.__file__
+    skips = [m for m in getattr(test, "pytestmark", []) if m.name == "skipif"]
+    assert [m.args for m in skips] == [(IN_SDIST,)]
+
+
 @checkout_only
 def test_the_tests_import_the_checkouts_own_src():
     assert rocksteady.__file__.startswith(SRC), rocksteady.__file__

@@ -15,15 +15,15 @@ import email.utils
 import importlib.metadata as md
 import os
 import re
+import sys
 
 import pytest
 from packaging.requirements import Requirement  # a dependency of pytest
 
-import rocksteady
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_import_source import IN_SDIST, assert_skipped_in_an_sdist_only  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# An unpacked sdist has PKG-INFO at its root, a checkout does not (as in tests/test_import_source.py).
-IN_SDIST = os.path.exists(os.path.join(ROOT, "PKG-INFO"))
 COPYRIGHT = "Copyright (c) 2026, Board of Regents, The University of Texas System"
 AUTHOR = ("Nicholas Patrick Luciano", "nicholas.luciano@austin.utexas.edu")
 DOCS_URL = "https://rocksteady.readthedocs.io"
@@ -165,15 +165,8 @@ def test_the_bundled_license_file_is_this_trees_license(dist):
 
 
 def test_the_tree_comparison_is_skipped_in_an_sdist_only():
-    """
-    In a checkout it must run: it is the test that fails when LICENSE was edited after an editable install. IN_SDIST
-    is checked against where rocksteady is imported from: a checkout's src/ (pyproject.toml's pythonpath), and in an
-    sdist run with ``-o pythonpath=``, the installed package (tests/test_import_source.py checks both).
-    """
-    assert IN_SDIST is not rocksteady.__file__.startswith(os.path.join(ROOT, "src") + os.sep), rocksteady.__file__
-    skips = [m for m in getattr(test_the_bundled_license_file_is_this_trees_license, "pytestmark", [])
-             if m.name == "skipif"]
-    assert [m.args for m in skips] == [(IN_SDIST,)]
+    """In a checkout it must run: it is the test that fails when LICENSE was edited after an editable install."""
+    assert_skipped_in_an_sdist_only(test_the_bundled_license_file_is_this_trees_license)
 
 
 @pytest.mark.parametrize("role", ["Author", "Maintainer"])

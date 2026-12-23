@@ -34,4 +34,5 @@ A change in behaviour gets an entry under "Unreleased" in [`CHANGELOG.md`](CHANG
 
 ## Review
 
-A pull request merges into `main` only after one approving review.
+A pull request merges into `main` only after an approving review from someone with write access to the
+repository.
