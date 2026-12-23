@@ -1,8 +1,9 @@
 """tools/check.sh names its interpreter and stops when it lacks the extra it needs (#84) or the package's dependencies,
 or when the interpreter is not executable or exits non-zero (#90); runs a selection (#87); the full run typechecks
-(#93) and lints (#106)."""
+(#93) and lints (#106). It reads only [project]'s dependencies and its extras, as tomllib does, or stops (#206)."""
 
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -37,36 +38,251 @@ def _check(python, *args, pythonpath=None, path_first=None, script=CHECK, timeou
     return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
 
 
-def _check_beside(tmp_path, dependencies, *, assign=" = ", test_extra='"pytest>=7"', python=sys.executable,
-                  timeout=60):
-    """A copy of tools/check.sh in a scratch project whose pyproject.toml has ``dependencies<assign>[<dependencies>]``
-    and ``test = [<test_extra>]``, run by ``python`` on a passing test there."""
+@pytest.fixture(params=["tomllib", "by hand"])
+def by_hand(request):
+    """Whether check.sh reads pyproject.toml by hand, as on Python 3.10, which has no tomllib, or with tomllib."""
+    if request.param == "tomllib" and sys.version_info < (3, 11):
+        pytest.skip("Python 3.10 has no tomllib")
+    return request.param == "by hand"
+
+
+def _check_project(tmp_path, pyproject, *, by_hand=False, hide=(), python=sys.executable, timeout=60):
+    """A copy of tools/check.sh in a scratch project with this ``pyproject`` text (or bytes), run by ``python`` on a
+    passing test there. check.sh's own calls to python (``-c``) find neither tomllib, when ``by_hand``, nor the modules
+    in ``hide``; pytest still does."""
     (tmp_path / "tools").mkdir(parents=True)
     shutil.copy(CHECK, tmp_path / "tools" / "check.sh")
-    (tmp_path / "pyproject.toml").write_text(
-        f'[project]\nname = "scratch"\ndependencies{assign}[{dependencies}]\n\n'
-        f'[project.optional-dependencies]\ntest = [{test_extra}]\n')
+    (tmp_path / "pyproject.toml").write_bytes(pyproject if isinstance(pyproject, bytes) else pyproject.encode())
     (tmp_path / "test_scratch.py").write_text("def test_scratch():\n    pass\n")
-    return _check(python, "test_scratch.py", script=tmp_path / "tools" / "check.sh", timeout=timeout)
+    hidden = (*hide, "tomllib") if by_hand else hide
+    site = None
+    if hidden:
+        site = tmp_path / "site"
+        site.mkdir()
+        (site / "sitecustomize.py").write_text(
+            f"import sys\nif sys.orig_argv[1:2] == ['-c']:\n    for m in {hidden!r}:\n        sys.modules[m] = None\n")
+    return _check(python, "test_scratch.py", script=tmp_path / "tools" / "check.sh", pythonpath=site, timeout=timeout)
 
 
-def test_a_dependency_is_checked_as_its_distribution_when_its_module_is_named_otherwise(tmp_path):
-    run = _check_beside(tmp_path, '"numpy>=1.22", "python-dateutil>=2.8"')  # python-dateutil's module is dateutil
+def _check_beside(tmp_path, dependencies, *, assign=" = ", test_extra='"pytest>=7"', above="", below="", **kwargs):
+    """``_check_project`` with a pyproject.toml whose [project] has ``dependencies<assign>[<dependencies>]``, or no
+    ``dependencies`` when it is None, and whose extras are ``test = [<test_extra>]``, with ``above`` before [project]
+    and ``below`` at the end."""
+    listed = "" if dependencies is None else f"dependencies{assign}[{dependencies}]\n"
+    return _check_project(tmp_path, f'{above}[project]\nname = "scratch"\n{listed}\n'
+                                    f'[project.optional-dependencies]\ntest = [{test_extra}]\n{below}', **kwargs)
+
+
+REFUSED = "check.sh: cannot read pyproject.toml's dependencies"
+
+
+@pytest.mark.parametrize("missing_above", [True, False], ids=["missing above", "missing in [project]"])
+def test_a_dependencies_key_above_project_changes_nothing_it_names(tmp_path, by_hand, missing_above):
+    # The key above names one distribution, [project]'s another; only [project]'s may be named as missing.
+    above, project = ('"no-such-above"', '"numpy"') if missing_above else ('"numpy"', '"no-such-project"')
+    run = _check_beside(tmp_path, project, above=f"[tool.x]\ndependencies = [{above}]\n\n", by_hand=by_hand)
+    if missing_above:
+        assert run.returncode == 0, run.stderr
+        assert "1 passed" in run.stdout
+    else:
+        assert run.returncode == 1
+        assert "lacks no-such-project, which the package needs." in run.stderr
+    assert "no-such-above" not in run.stderr
+
+
+@pytest.mark.parametrize("missing_below", [True, False], ids=["missing below", "missing in [project]"])
+def test_a_dependencies_key_below_project_changes_nothing_it_names(tmp_path, by_hand, missing_below):
+    below, project = ('"no-such-below"', '"numpy"') if missing_below else ('"numpy"', '"no-such-project"')
+    run = _check_beside(tmp_path, project, below=f"\n[tool.x]\ndependencies = [{below}]\n", by_hand=by_hand)
+    if missing_below:
+        assert run.returncode == 0, run.stderr
+        assert "1 passed" in run.stdout
+    else:
+        assert run.returncode == 1
+        assert "lacks no-such-project, which the package needs." in run.stderr
+    assert "no-such-below" not in run.stderr
+
+
+def test_an_escape_tomllib_reads_is_read_as_it_does_or_refused(tmp_path, by_hand):
+    # tomllib reads "num\u0070y" as numpy, which is installed; the hand reader refuses every escape but \" and \\.
+    run = _check_beside(tmp_path, r'"num\u' r'0070y", "no-such-after"', by_hand=by_hand)
+    assert run.returncode == 1
+    if by_hand:
+        assert f"{REFUSED}: this Python has no tomllib" in run.stderr and "line 3" in run.stderr
+    else:
+        assert "lacks no-such-after, which the package needs." in run.stderr
+    assert "numu0070y" not in run.stderr
+
+
+def test_an_empty_requirement_is_refused_not_dropped(tmp_path, by_hand):
+    # tomllib keeps the empty string, which names no distribution: the read stops, not passing over it.
+    run = _check_beside(tmp_path, '"", "numpy"', by_hand=by_hand)
+    assert run.returncode == 1
+    assert f"""{REFUSED}: the requirement '' names no distribution.""" in run.stderr
+    assert "passed" not in run.stdout
+
+
+@pytest.mark.parametrize("test_extra, want", [('"pytest>=7"', "'pytest>=7'"), ("", "pytest")],
+                         ids=["listed in the extra", "not listed in the extra"])
+def test_a_missing_module_is_named_with_its_requirement_only_from_the_extras(tmp_path, by_hand, test_extra, want):
+    # pytest's module cannot be found. A string for it in another table, above and below the extras, is not used.
+    run = _check_beside(tmp_path, '"numpy"', test_extra=test_extra, above='[tool.x]\nnote = "pytest>=99"\n\n',
+                        below='\n[tool.y]\npins = ["pytest>=98"]\n',
+                        by_hand=by_hand, hide=("pytest",))
+    assert run.returncode == 1
+    assert "lacks pytest, from the test extra." in run.stderr
+    assert f"{sys.executable} -m pip install {want})" in run.stderr
+
+
+@pytest.mark.parametrize("dependencies", [None, '"numpy"'], ids=["no dependencies", "dependencies in another table"])
+def test_a_project_without_dependencies_is_refused(tmp_path, by_hand, dependencies):
+    below = "" if dependencies is None else f"\n[tool.x]\ndependencies = [{dependencies}]\n"
+    run = _check_beside(tmp_path, None, below=below, by_hand=by_hand)
+    assert run.returncode == 1
+    assert f"{REFUSED}: [project] has no list of strings named dependencies." in run.stderr
+    assert "passed" not in run.stdout
+
+
+@pytest.mark.parametrize("pyproject", ['project = "scratch"\n', '[tool.x]\n'], ids=["not a table", "no [project]"])
+def test_a_project_that_is_not_a_table_is_refused(tmp_path, by_hand, pyproject):
+    run = _check_project(tmp_path, pyproject, by_hand=by_hand)
+    assert run.returncode == 1
+    assert REFUSED in run.stderr and "passed" not in run.stdout
+
+
+def test_an_extra_that_is_not_a_list_of_strings_is_refused(tmp_path, by_hand):
+    run = _check_beside(tmp_path, '"numpy"', below='docs = "sphinx"\n', by_hand=by_hand)
+    assert run.returncode == 1
+    assert "check.sh: cannot read pyproject.toml's " in run.stderr and "passed" not in run.stdout
+
+
+PROJECT = '[project]\nname = "scratch"\n'
+
+# Forms the hand reader reads, with the requirements it reads in [project]'s dependencies: each as tomllib does.
+READ_BY_HAND = {
+    "a quoted header and key": ('["project"]\nname = "scratch"\n\'dependencies\' = ["no-such-a"]\n', ["no-such-a"]),
+    "a header with spaces": ('[ project ]\nname = "scratch"\n"dependencies" = ["no-such-a"]\n', ["no-such-a"]),
+    "a line in an array that looks like a header": (
+        '[tool.x]\nx = [\n    ["project"],\n    "dependencies = [\\"no-such-x\\"]",\n]\n\n'
+        f'{PROJECT}dependencies = ["no-such-a"]\n', ["no-such-a"]),
+    "strings and comments that look like a header": (
+        f'[tool.x]\nnote = "[project]"  # [project]\n# dependencies = ["no-such-x"]\n\n{PROJECT}'
+        'dependencies = ["no-such-a"]\n', ["no-such-a"]),
+    "a subtable before [project]": (f'[project.urls]\nHomepage = "x"\n\n{PROJECT}dependencies = ["no-such-a"]\n',
+                                    ["no-such-a"]),
+    "a dependencies key in a subtable of [project]": (
+        f'{PROJECT}dependencies = ["no-such-a"]\n\n[project.urls]\ndependencies = ["no-such-x"]\n', ["no-such-a"]),
+    "an array of tables above": (f'[[tool.x]]\ndependencies = ["no-such-x"]\n\n[[tool.x]]\n\n{PROJECT}'
+                                 'dependencies = ["no-such-a"]\n', ["no-such-a"]),
+    "an inline table": (f'{PROJECT}urls = {{ dependencies = ["no-such-x"] }}\ndependencies = ["no-such-a"]\n',
+                        ["no-such-a"]),
+    "CRLF line ends": (
+        f'{PROJECT}dependencies = [\n    "no-such-a",  # c\n    \'no-such-b\',\n]\n'.replace("\n", "\r\n"),
+        ["no-such-a", "no-such-b"]),
+    "a trailing comma and blank lines": (f'{PROJECT}dependencies = [\n\n    "no-such-a"\n\n    ,\n]\n', ["no-such-a"]),
+    "an empty list": (f'{PROJECT}dependencies = []\n', []),
+    "escaped quotes and backslashes": (f'{PROJECT}dependencies = [\'no-such-a; os_name == "\\x"\', '
+                                       '"no-such-b; os_name == \\"\\\\\\""]\n',
+                                       ['no-such-a; os_name == "\\x"', 'no-such-b; os_name == "\\"']),
+}
+
+
+@pytest.mark.parametrize("form", READ_BY_HAND)
+def test_the_hand_reader_reads_these_forms_as_tomllib_does(tmp_path, form):
+    pyproject, want = READ_BY_HAND[form]
+    if sys.version_info >= (3, 11):
+        import tomllib
+        assert tomllib.loads(pyproject)["project"]["dependencies"] == want
+    run = _check_project(tmp_path, pyproject, by_hand=True)
+    if want:
+        assert run.returncode == 1
+        assert f"lacks {' '.join(r.split(';')[0] for r in want)}, which the package needs." in run.stderr
+        assert f"{sys.executable} -m pip install {' '.join(shlex.quote(r) for r in want)})" in run.stderr
+    else:
+        assert run.returncode == 0, run.stderr
+    assert "no-such-x" not in run.stderr
+
+
+# Forms the hand reader refuses, with the line it names. tomllib reads some of them, and refuses others.
+REFUSED_BY_HAND = {
+    "a multi-line basic string": (f'[tool.x]\ns = """\n{PROJECT}dependencies = ["no-such-x"]\n"""\n\n{PROJECT}'
+                                  'dependencies = ["numpy"]\n', 2),
+    "a multi-line literal string": (f"[tool.x]\ns = '''\n{PROJECT}dependencies = ['no-such-x']\n'''\n\n{PROJECT}"
+                                    'dependencies = ["numpy"]\n', 2),
+    "a dotted key": ('project.dependencies = ["no-such-x"]\n', 1),
+    "a dotted key in [project]": (f'{PROJECT}dependencies = ["numpy"]\nurls.x = "y"\n', 4),
+    "an inline table for [project]": ('project = { name = "scratch", dependencies = ["no-such-x"] }\n', 1),
+    "an inline table for the extras": (f'{PROJECT}dependencies = ["numpy"]\noptional-dependencies = {{ test = [] }}\n',
+                                       4),
+    "an escape in a key": (f'{PROJECT}"dependencie\\u' + '0073" = ["no-such-x"]\n', 3),
+    "an escape in a requirement": (f'{PROJECT}dependencies = ["numpy", "no-such-x\\t"]\n', 3),
+    "a repeated key": (f'{PROJECT}dependencies = ["numpy"]\ndependencies = ["no-such-x"]\n', 4),
+    "a repeated extra": (
+        f'{PROJECT}dependencies = ["numpy"]\n\n[project.optional-dependencies]\ntest = []\ntest = []\n', 7),
+    "a repeated header": (f'{PROJECT}dependencies = ["numpy"]\n\n[tool.x]\n\n[tool.x]\n', 7),
+    "an array of tables for [project]": (f'[[project]]\nname = "scratch"\ndependencies = ["numpy"]\n', 1),
+    "a table for the dependencies": (f'{PROJECT}\n[project.dependencies]\nnumpy = ">=1"\n', 4),
+    "a table for an extra": (f'{PROJECT}dependencies = ["numpy"]\n\n[project.optional-dependencies.test]\n', 5),
+    "a header over two lines": (f'[project\n]\nname = "scratch"\ndependencies = ["numpy"]\n', 1),
+    "a key after a header": (f'[tool.x] dependencies = ["no-such-x"]\n\n{PROJECT}dependencies = ["numpy"]\n', 1),
+    "an inline table over lines": (f'[tool.x]\nx = {{\n    a = 1\n}}\n\n{PROJECT}dependencies = ["numpy"]\n', 2),
+    "a space between the brackets of an array of tables": (f'[ [tool.x] ]\n\n{PROJECT}dependencies = ["numpy"]\n', 1),
+    "two strings without a comma": (f'{PROJECT}dependencies = ["numpy" "no-such-x"]\n', 3),
+    "a comma before the first string": (f'{PROJECT}dependencies = [, "numpy"]\n', 3),
+    "two commas": (f'{PROJECT}dependencies = ["numpy",, "no-such-x"]\n', 3),
+    "a list in the list": (f'{PROJECT}dependencies = [["numpy"]]\n', 3),
+    "a value after the list": (f'{PROJECT}dependencies = ["numpy"], "no-such-x"\n', 3),
+    "no value": (f'{PROJECT}dependencies =\n["numpy"]\n', 3),
+    "a carriage return without a line feed": (f'{PROJECT}dependencies = ["numpy"]\rx = 1\n', 3),
+    "a control character in a comment": (f'{PROJECT}dependencies = ["numpy"]  # \x01\n', 3),
+    "a byte-order mark": (f'﻿{PROJECT}dependencies = ["numpy"]\n', 1),
+    "an unclosed list": (f'{PROJECT}dependencies = ["numpy"\n', 3),
+    "a closing bracket too many": (f'{PROJECT}dependencies = ["numpy"]]\n', 3),
+    "a string, not a list": (f'{PROJECT}dependencies = "numpy"\n', 3),
+    "a key without =": (f'{PROJECT}dependencies = ["numpy"]\nurls {{}}\n', 4),
+    "a space between the closing brackets of an array of tables": (f'[[tool.x] ]\n\n{PROJECT}dependencies = []\n', 1),
+    "a byte that is not UTF-8": (f'{PROJECT}dependencies = ["numpy"]\n'.encode() + b"# \xe9\n", 4),
+}
+
+
+@pytest.mark.parametrize("form", REFUSED_BY_HAND)
+def test_the_hand_reader_refuses_these_forms_on_every_version(tmp_path, form):
+    pyproject, line = REFUSED_BY_HAND[form]
+    run = _check_project(tmp_path, pyproject, by_hand=True)
+    assert run.returncode == 1
+    assert (f"{REFUSED}: this Python has no tomllib, so check.sh reads pyproject.toml by hand, and it does not read "
+            f"line {line}.") in run.stderr
+    assert "no-such-x" not in run.stderr and "passed" not in run.stdout
+
+
+def test_this_projects_pyproject_is_read_by_hand_as_with_tomllib(tmp_path, by_hand):
+    # With pytest's module hidden, the run names it with the test extra's requirement: [project]'s dependencies are
+    # installed, and the extras are read.
+    with open(os.path.join(ROOT, "pyproject.toml"), encoding="utf-8") as f:
+        run = _check_project(tmp_path, f.read(), by_hand=by_hand, hide=("pytest",))
+    assert run.returncode == 1
+    assert "lacks pytest, from the test extra." in run.stderr
+    assert f"{sys.executable} -m pip install 'pytest>=7')" in run.stderr
+
+
+def test_a_dependency_is_checked_as_its_distribution_when_its_module_is_named_otherwise(tmp_path, by_hand):
+    # python-dateutil's module is dateutil.
+    run = _check_beside(tmp_path, '"numpy>=1.22", "python-dateutil>=2.8"', by_hand=by_hand)
     assert run.returncode == 0, run.stderr
     assert "1 passed" in run.stdout
 
 
-def test_a_missing_distribution_after_one_with_extras_is_named_with_its_requirement(tmp_path):
+def test_a_missing_distribution_after_one_with_extras_is_named_with_its_requirement(tmp_path, by_hand):
     # Two missing distributions, one with extras and one with a dotted name, each after a requirement with extras.
     run = _check_beside(tmp_path, '"numpy>=1.22", "pandas[excel]>=1.5", "no-such-distribution[x]>=1", '
-                                  '"no.such.distribution>=2"')
+                                  '"no.such.distribution>=2"', by_hand=by_hand)
     assert run.returncode == 1
     assert "lacks no-such-distribution no.such.distribution, which the package needs." in run.stderr
     assert f"{sys.executable} -m pip install 'no-such-distribution[x]>=1' 'no.such.distribution>=2')" in run.stderr
     assert "passed" not in run.stdout
 
 
-def test_a_dependency_list_over_lines_with_comments_is_read_whole(tmp_path):
+def test_a_dependency_list_over_lines_with_comments_is_read_whole(tmp_path, by_hand):
     # `dependencies=[` without spaces; a comment holding ] and a quote; a single-quoted missing requirement with a
     # leading space, between installed ones; a space before a comma; and a marker holding a ; and escaped quotes
     # around a #. Each missing distribution is named, and its requirement is given as written, quoted for the shell.
@@ -74,7 +290,7 @@ def test_a_dependency_list_over_lines_with_comments_is_read_whole(tmp_path):
                                   "    ' no-such-single >= 1',\n    'pandas >= 1.5' ,\n"
                                   '    "no-such-distribution [x] >= 1",\n'
                                   '    "no-such-marked>=2; python_version >= \'3\' and os_name != \\"#\\"",\n'
-                                  '    "pytest>=7",\n', assign="=")
+                                  '    "pytest>=7",\n', assign="=", by_hand=by_hand)
     assert run.returncode == 1
     assert "lacks no-such-single no-such-distribution no-such-marked, which the package needs." in run.stderr
     want = ("' no-such-single >= 1' 'no-such-distribution [x] >= 1' "
@@ -83,21 +299,21 @@ def test_a_dependency_list_over_lines_with_comments_is_read_whole(tmp_path):
     assert "passed" not in run.stdout
 
 
-def test_a_dependency_list_it_cannot_read_stops_the_run(tmp_path):
+def test_a_dependency_list_it_cannot_read_stops_the_run(tmp_path, by_hand):
     # A bare word is not a TOML string: the read stops there, before the missing requirement after it, and says so.
-    run = _check_beside(tmp_path, 'numpy, "no-such-after>=1"')
+    run = _check_beside(tmp_path, 'numpy, "no-such-after>=1"', by_hand=by_hand)
     assert run.returncode == 1
-    assert f"check.sh: {sys.executable} exited with status 1" in run.stderr
+    assert REFUSED in run.stderr and "no-such-after" not in run.stderr
     assert "passed" not in run.stdout
 
 
-def test_a_list_it_cannot_read_after_many_comments_holding_a_hash_stops_the_run_promptly(tmp_path):
+def test_a_list_it_cannot_read_after_many_comments_holding_a_hash_stops_the_run_promptly(tmp_path, by_hand):
     # Each comment ends only at its line's end, not at any # inside it: a read that could end it at either would try
     # every combination of the 40 before giving up on the bare word, and would not stop within the timeout.
     lines = "".join(f'\n    "numpy>=1.22",  # see #{i}' for i in range(40))
-    run = _check_beside(tmp_path, lines + "\n    numpy,\n", timeout=20)
+    run = _check_beside(tmp_path, lines + "\n    numpy,\n", by_hand=by_hand, timeout=20)
     assert run.returncode == 1
-    assert f"check.sh: {sys.executable} exited with status 1" in run.stderr
+    assert REFUSED in run.stderr
 
 
 def test_a_missing_module_of_the_extra_is_named_with_its_requirement_as_written(tmp_path):
@@ -202,11 +418,10 @@ def test_a_python_that_exits_non_zero_is_named_and_stops_the_checks(tmp_path):
     assert "no module named encodings" in run.stderr  # its own error, passed through
 
 
-@pytest.mark.parametrize("fails_on", ["importlib.util", "re.escape"], ids=["finding the modules", "naming them"])
-def test_a_python_that_exits_non_zero_after_the_version_check_is_named_and_stops_the_checks(tmp_path, fails_on):
-    # It runs without site-packages, so modules are missing, and fails the one call whose code names `fails_on`.
+def test_a_python_that_exits_non_zero_after_the_version_check_is_named_and_stops_the_checks(tmp_path):
+    # It runs without site-packages, so modules are missing, and fails the one call that finds them.
     broken = tmp_path / "broken-python"
-    broken.write_text(f'#!/bin/sh\ncase "$*" in *{fails_on}*) echo boom >&2; exit 5;; esac\n'
+    broken.write_text('#!/bin/sh\ncase "$*" in *importlib.util*) echo boom >&2; exit 5;; esac\n'
                       f'exec "{sys.executable}" -S "$@"\n')
     broken.chmod(0o755)
     run = _check(broken)

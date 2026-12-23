@@ -39,47 +39,177 @@ crashed() {  # after a call to "$py" exits non-zero with status $1, so that set 
 info="$("$py" -c 'import sys; print(sys.version.split()[0], sys.executable)')" || crashed $?
 exe="${info#* }"
 echo "check.sh: $py is Python ${info%% *} at $exe"
-# The distributions of the package's dependencies that are not installed (pyproject.toml's `dependencies`, a list of
-# TOML strings, which may have extras and comments; neither markers nor an installed one's extras are checked), a ;,
-# the modules of the extra that cannot be found, a ;, then the missing requirements as written there, quoted for the
-# shell. A list it cannot read stops the run.
-out="$("$py" -c 'import importlib.metadata as md, importlib.util as u, re, shlex, sys
-text = open("pyproject.toml").read()
-rest = text[re.search(r"^dependencies\s*=\s*\[", text, re.M).end():]
-basic, literal = r"\"((?:[^\"\\]|\\.)*)\"", r"\x27([^\x27]*)\x27"  # TOML strings, with and without escapes
-comment = r"#[^\n]*(?![^\n])"  # to the end of its line, never to a # inside it, so a failed read cannot backtrack
-listed = re.match(r"(?:\s|,|" + comment + "|" + basic + "|" + literal + r")*(?=\])", rest).group(0)
-found = re.findall(comment + "|" + basic + "|" + literal, listed)
-wanted = [re.sub(r"\\(.)", r"\1", b) or s for b, s in found if b or s]
+# The distributions of the package's dependencies that are not installed ([project]'s `dependencies` in
+# pyproject.toml; neither markers nor an installed one's extras are checked), a ;, the modules of the extra that cannot
+# be found, a ;, then the requirements to install, quoted for the shell: the missing dependencies as written there,
+# then each missing module's distribution (its name with - for _), as an extra in [project.optional-dependencies]
+# writes it, if one does. Or, when it cannot read them, a ! and why. pyproject.toml is read with tomllib, as setuptools
+# reads it, or on Python 3.10, which has no tomllib, by hand: that reader refuses each form it might read otherwise.
+read -r -d '' read_deps <<'EOF' || true  # read's status is 1 at the end of its input
+import importlib.metadata as md, importlib.util as u, re, shlex, sys
+
+def refuse(why):
+    print("!" + why)
+    sys.exit()
+
+def by_hand(data):
+    """[project]'s dependencies (None if it has none) and [project.optional-dependencies]'s extras, read from the
+    bytes of a pyproject.toml in a form that tomllib reads the same, or refused."""
+    def stop(pos):
+        refuse("dependencies: this Python has no tomllib, so check.sh reads pyproject.toml by hand, and it does not "
+               f"read line {text.count(chr(10), 0, pos) + 1}. Python 3.11 or later reads it with tomllib.")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as e:
+        text = data[:e.start].decode("utf-8")
+        stop(len(text))
+    ctrl = r"\x00-\x08\x0a-\x1f\x7f"  # the control characters TOML allows in no string or comment
+    lexer = re.compile(r"(\"\"\"|''')|(\r?\n)|([ \t]+|#[^%s]*)|(\"(?:[^\"\\%s]|\\[^%s])*\"|'[^'%s]*')|([][{}=,.])"
+                       r"|([^][{}=,.\s#\"'%s]+)" % (ctrl, ctrl, ctrl, ctrl, ctrl))
+    # The tokens of each statement outside an array or inline table, with their positions: a newline inside an array
+    # does not end one. A multi-line string, whose lines could look like statements, is refused, and so is a newline
+    # in an inline table, which TOML 1.0 does not allow.
+    statements, current, opened, pos = [], [], [], 0
+    while pos < len(text):
+        m = lexer.match(text, pos)
+        if m is None or m.group(1):
+            stop(pos)
+        newline, space, string, mark, word = m.groups()[1:]
+        if newline and any(o == "{" for o, _ in opened):
+            stop(pos)
+        elif newline and not opened:
+            if current:
+                statements.append(current)
+            current = []
+        elif not newline and not space:
+            if mark and mark in "[{":
+                opened.append((mark, pos))
+            elif mark and mark in "]}":
+                if not opened:
+                    stop(pos)
+                opened.pop()
+            current.append((m.group(0), pos, "string" if string else "word" if word else "mark"))
+        pos = m.end()
+    if opened:
+        stop(opened[-1][1])
+    if current:
+        statements.append(current)
+    def key(tokens, i):
+        """The parts of the dotted key at tokens[i], and the index after it. A quoted part may not hold an escape."""
+        parts = []
+        while True:
+            if i == len(tokens):
+                stop(tokens[-1][1])
+            t, pos, kind = tokens[i]
+            if kind == "word" and re.fullmatch(r"[A-Za-z0-9_-]+", t) or kind == "string" and "\\" not in t:
+                parts.append(t[1:-1] if kind == "string" else t)
+            else:
+                stop(pos)
+            i += 1
+            if i == len(tokens) or tokens[i][0] != ".":
+                return parts, i
+            i += 1
+    def strings(tokens):
+        """The strings in an array of them, with no escape but \" and \\ (TOML 1.1, which Python 3.15's tomllib reads,
+        adds \\x and \\e)."""
+        if tokens[0][0] != "[" or tokens[-1][0] != "]":
+            stop(tokens[0][1])
+        values = []
+        for t, pos, kind in tokens[1:-1]:
+            if kind == "string" and len(values) % 2 == 0 and re.fullmatch(r"'.*'|\"(?:[^\\]|\\[\"\\])*\"", t):
+                values.append(t[1:-1] if t[0] == "'" else re.sub(r"\\(.)", r"\1", t[1:-1]))
+            elif t == "," and len(values) % 2 == 1:
+                values.append(",")
+            else:
+                stop(pos)
+        return values[::2]
+    # Only [project]'s dependencies key and its extras' keys are read, each once and only in their tables. A table
+    # under [project] is declared once, by a header, and the keys in it are not dotted. tomllib refuses some of the
+    # other forms, and the rest of the file is left to pytest, which reads it next.
+    deps, extras, table, headers = None, {}, [], []
+    for tokens in statements:
+        if tokens[0][0] == "[":
+            many = len(tokens) > 1 and tokens[1][0] == "[" and tokens[1][1] == tokens[0][1] + 1  # [[array of tables]]
+            table, i = key(tokens, 2 if many else 1)
+            closing = tokens[i:]
+            if ([t for t, _, _ in closing] != ["]"] * (1 + many) or many and closing[1][1] != closing[0][1] + 1
+                    or "\n" in text[tokens[0][1]:closing[-1][1]] or not many and table in headers):
+                stop(tokens[0][1])
+            if table[:1] == ["project"] and (many or table[1:2] == ["dependencies"] or len(table) > 2
+                                             and table[1] == "optional-dependencies"):
+                stop(tokens[0][1])
+            headers.append(table)
+            continue
+        parts, i = key(tokens, 0)
+        if i == len(tokens) or tokens[i][0] != "=" or i + 1 == len(tokens):
+            stop(tokens[0][1])
+        path = table + parts
+        if path[:1] == ["project"] and (len(parts) > 1 or path in (["project"], ["project", "optional-dependencies"])):
+            stop(tokens[0][1])
+        if path == ["project", "dependencies"]:
+            if deps is not None:
+                stop(tokens[0][1])
+            deps = strings(tokens[i + 1:])
+        elif path[:2] == ["project", "optional-dependencies"]:
+            if path[2] in extras:
+                stop(tokens[0][1])
+            extras[path[2]] = strings(tokens[i + 1:])
+    return deps, extras
+
+try:
+    import tomllib
+except ImportError:  # Python 3.10
+    with open("pyproject.toml", "rb") as f:
+        deps, extras = by_hand(f.read())
+else:
+    try:
+        with open("pyproject.toml", "rb") as f:
+            project = tomllib.load(f).get("project")
+    except ValueError as e:
+        refuse(f"dependencies: tomllib does not read the file ({e}).")
+    if not isinstance(project, dict):
+        project = {}
+    deps, extras = project.get("dependencies"), project.get("optional-dependencies", {})
+def listed(reqs):
+    return isinstance(reqs, list) and all(isinstance(r, str) for r in reqs)
+if not listed(deps):
+    refuse("dependencies: [project] has no list of strings named dependencies.")
+if not isinstance(extras, dict) or not all(listed(reqs) for reqs in extras.values()):
+    refuse("optional-dependencies: an extra in [project.optional-dependencies] is not a list of strings.")
 def name(req):
-    return re.match(r"\s*([\w.-]+)", req).group(1)
+    m = re.match(r"\s*([\w.-]+)", req)
+    if m is None:
+        refuse(f"dependencies: the requirement {req!r} names no distribution.")
+    return m.group(1)
 def installed(req):
     try:
         md.distribution(name(req))
     except md.PackageNotFoundError:
         return False
     return True
-absent = [r for r in wanted if not installed(r)]
+absent = [r for r in deps if not installed(r)]
+modules = [m for m in sys.argv[1:] if u.find_spec(m) is None]
 print(" ".join(name(r) for r in absent), end=";")
-print(" ".join(m for m in sys.argv[1:] if u.find_spec(m) is None), end=";")
-print(" ".join(shlex.quote(r) for r in absent))
-' "${needs[@]}")" || crashed $?
+print(" ".join(modules), end=";")
+in_extras = [r for reqs in extras.values() for r in reqs]
+def as_listed(dist):
+    return next((r for r in in_extras if re.fullmatch(re.escape(dist) + r"\s*(?:[<>=!~].*)?", r, re.S)), dist)
+print(" ".join(shlex.quote(r) for r in absent + [as_listed(m.replace("_", "-")) for m in modules]))
+EOF
+out="$("$py" -c "$read_deps" "${needs[@]}")" || crashed $?
+if [[ "$out" == '!'* ]]; then
+  echo "check.sh: cannot read pyproject.toml's ${out#!}" >&2
+  exit 1
+fi
 missing_deps="${out%%;*}" out="${out#*;}"
-missing_extra="${out%%;*}" deps_install="${out#*;}"  # requirements last: a marker may hold a ;
+missing_extra="${out%%;*}" install="${out#*;}"  # requirements last: a marker may hold a ;
 missing="${missing_deps}${missing_deps:+${missing_extra:+ }}${missing_extra}"
 if [ -n "$missing" ]; then
   what="${missing_deps:+$missing_deps, which the package needs}"
   what="${what}${missing_extra:+${what:+, and }$missing_extra, from the $extra extra}"
-  # Name the distributions (the extra's module names with - for _), with the requirements in pyproject.toml, not
-  # `pip install -e ".[$extra]"`: run from a worktree, that would point the environment's editable install at the
-  # worktree, for every session using the environment. A fresh environment needs that install once, from the main
-  # checkout.
-  extra_install="$("$py" -c 'import re, shlex, sys
-text = open("pyproject.toml").read()
-for dist in sys.argv[1:]:
-    m = re.search(r"\"(" + re.escape(dist) + r"\s*(?:[<>=!~][^\"]*)?)\"", text)
-    print(shlex.quote(m.group(1) if m else dist), end=" ")' ${missing_extra//_/-})" || crashed $?
-  install="${deps_install}${deps_install:+${extra_install:+ }}${extra_install% }"
+  # Name the distributions with the requirements in pyproject.toml, not `pip install -e ".[$extra]"`: run from a
+  # worktree, that would point the environment's editable install at the worktree, for every session using the
+  # environment. A fresh environment needs that install once, from the main checkout.
   echo "check.sh: $py ($exe) lacks $what. Install them into it" \
        "($exe -m pip install $install), or set PYTHON to an interpreter that has them. A fresh environment is set" \
        "up with pip install -e \".[dev]\" from the main checkout, not a worktree." >&2
