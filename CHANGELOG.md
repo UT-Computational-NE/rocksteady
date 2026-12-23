@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
+
+The first release published to PyPI, so `pip install rocksteady` installs
+it, and archived on Zenodo, with a DOI (#184). Subtypes with models of
+their own, reports by subtype and soft count caps (#57, #58, #59);
+transients joined to their neighbours' levels (#179); `batch.run` about
+40 % faster per sample (#180); periods of numeric times worked out in
+exact arithmetic (#155, #165); a NaT, non-finite or time `per` or
+`period_origin` refused by name (#138, #144, #154, #163); an aware
+`period_origin` read on the index's clock (#159). The Board of Regents,
+The University of Texas System is named as copyright holder (#187); the
+author is named in full, with a citation file (#190); the funding is
+acknowledged (#188); and the repository has a code of conduct, a security
+policy and a contributing guide (#191).
 
 Upgrading from 0.5.1. Behaviour changes to check:
 - **Breaking:** with times as a `DatetimeIndex`, `count_by_period`,
@@ -144,7 +157,7 @@ Upgrading from 0.5.1. Behaviour changes to check:
 - A citation file, `CITATION.cff` (CFF 1.2.0), so that GitHub offers "Cite
   this repository": the author, with affiliation and ORCID, the
   license, the repository, the docs, and the version and release date of
-  the latest release, 0.5.1 (#190). The sdist ships it.
+  the release, 0.6.0 (#190, #193). The sdist ships it.
 - A `.mailmap` that shows the author's two git identities as one,
   Nicholas Patrick Luciano (#190).
 - The package's project URLs list the documentation,
@@ -346,6 +359,15 @@ Upgrading from 0.5.1. Behaviour changes to check:
   Board of Regents holds the copyright under BSD 3-Clause, that
   rocksteady was never released under MIT, and why tags v0.2.0 to v0.5.1
   keep UT Computational NE (#187).
+- A code of conduct (Contributor Covenant 2.1; reports go to the
+  maintainer), a security policy (report a vulnerability through GitHub's
+  private vulnerability reporting; only the latest release is supported),
+  a contributing guide, issue templates for bug reports and feature
+  requests, and a pull request template (#191). `tests/test_vocabulary.py`
+  scans them too.
+- `docs/agents/coding-standards.md`: a refusal's advice works when
+  followed; a test pins the whole message, and advice built from the input
+  gets a case for each form the input can take (#189).
 - `docs/agents/coding-standards.md`: a test claims no more than it checks;
   its name, docstring and comments say only what its assertions pin down
   (#128).
@@ -392,6 +414,15 @@ Upgrading from 0.5.1. Behaviour changes to check:
   quotes, as its one top-level `version` (#190).
 - The build job runs `twine check --strict` on the sdist and the wheel
   (#187).
+- `.github/workflows/publish.yml` uploads a published GitHub Release to
+  PyPI, by trusted publishing from the environment `pypi`, with no stored
+  token; it runs on nothing else, no push or pull request (#189). It builds
+  the sdist and the wheel once and runs `twine check --strict` on them.
+  `tools/check_release_version.py` then refuses, before any upload, a
+  built version other than the release tag without its leading `v`, and a
+  dev or local version, saying what to change.
+- The repository's ignore rules cover each clone's local agent settings,
+  `.claude/settings.local.json` (#188).
 - The wall-clock test of `period_origin` pins each accepted form beside a
   Chicago `DatetimeIndex`: a naive string, `pd.Timestamp`,
   `datetime.datetime` and `np.datetime64` (in ns and in minutes), and aware
