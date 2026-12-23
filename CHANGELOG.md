@@ -5,11 +5,19 @@
 The first release published to PyPI, so `pip install rocksteady` installs
 it, and archived on Zenodo, with a DOI (#184). Subtypes with models of
 their own, reports by subtype and soft count caps (#57, #58, #59);
-transients joined to their neighbours' levels (#179); `batch.run` about
-40 % faster per sample (#180); periods of numeric times worked out in
-exact arithmetic (#155, #165); a NaT, non-finite or time `per` or
-`period_origin` refused by name (#138, #144, #154, #163); an aware
-`period_origin` read on the index's clock (#159). The Board of Regents,
+transients joined to their neighbours' levels with `join_transients=True`
+(#179); `batch.run` in about 40 % less time per sample on one machine,
+with the same output (#180); periods of numeric times worked out in exact
+arithmetic (#155, #165); an aware `period_origin` converted to the
+index's zone (#144, #159). Breaking: `count_by_period`, `optimal_segments`
+and `OptimalSegmentation.counts` refuse by name a `per` or
+`period_origin` that is NaT, a numeric `period_origin` that is not
+finite, a time as `per` or `period_origin` of numeric times, and an
+aware `period_origin` string without a whole date (#138, #144, #154,
+#159, #163); `count_by_period` and `optimal_segments` refuse a `per` that
+gives a sample a period number of `2**53` or more (#155, #165); and a
+criterion's `relative`, and two `Timing` options, must be `True` or
+`False` (#178). The Board of Regents,
 The University of Texas System is named as copyright holder (#187); the
 author is named in full, with a citation file (#190); the funding is
 acknowledged (#188); and the repository has a code of conduct, a security
@@ -149,6 +157,18 @@ Upgrading from 0.5.1. Behaviour changes to check:
   at least one state, got [...]"; 0.5.1's read "... may only have keys
   ['indeterminate', 'steady', 'transient'], got [...]". Matching "a
   state-keyed model spec may only have keys" still works.
+- `OptimalSegmentation` has two new fields, `models` and `overflow`, after
+  `subtypes`, and its `info` holds `"overflow_cost"` and
+  `"free_parameter_cost"` (#57, #59, #179). `n_fits` can be lower, and
+  `info["upper_bound"]` finite where it was infinite (#175).
+- `optimal_segments` with `first_order` and `y0` fixed returns the optimum
+  where 0.5.1 could return a segmentation that cost more, and can take many
+  times longer (#175; see Fixed).
+- `StepChange.update`, given a value numpy cannot store as a float64
+  (`"x"`), raises on that call and leaves the value out of its history
+  (#180). 0.5.1 kept it, and raised once the history was full and on every
+  call until the value left it, so the flags after it differ too. The
+  detector gives `StepChange` floats only.
 - Otherwise, every call returns what 0.5.1 returned and raises where 0.5.1
   raised.
 
