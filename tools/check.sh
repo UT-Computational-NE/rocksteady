@@ -57,7 +57,8 @@ def by_hand(data):
     bytes of a pyproject.toml in a form that tomllib reads the same, or refused."""
     def stop(pos):
         refuse("dependencies: this Python has no tomllib, so check.sh reads pyproject.toml by hand, and it does not "
-               f"read line {text.count(chr(10), 0, pos) + 1}. Python 3.11 or later reads it with tomllib.")
+               f"read line {text.count(chr(10), 0, pos) + 1}. On Python 3.11 or later, check.sh reads the file with "
+               "tomllib instead.")
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as e:
@@ -109,24 +110,54 @@ def by_hand(data):
             if i == len(tokens) or tokens[i][0] != ".":
                 return parts, i
             i += 1
+    # A string with no escape but \" and \\ (TOML 1.1, which Python 3.15's tomllib reads, adds \x and \e).
+    plain = re.compile(r"'.*'|\"(?:[^\\]|\\[\"\\])*\"")
     def strings(tokens):
-        """The strings in an array of them, with no escape but \" and \\ (TOML 1.1, which Python 3.15's tomllib reads,
-        adds \\x and \\e)."""
+        """The plain strings in an array of them."""
         if tokens[0][0] != "[" or tokens[-1][0] != "]":
             stop(tokens[0][1])
         values = []
         for t, pos, kind in tokens[1:-1]:
-            if kind == "string" and len(values) % 2 == 0 and re.fullmatch(r"'.*'|\"(?:[^\\]|\\[\"\\])*\"", t):
+            if kind == "string" and len(values) % 2 == 0 and plain.fullmatch(t):
                 values.append(t[1:-1] if t[0] == "'" else re.sub(r"\\(.)", r"\1", t[1:-1]))
             elif t == "," and len(values) % 2 == 1:
                 values.append(",")
             else:
                 stop(pos)
         return values[::2]
+    def value(tokens, i):
+        """The index after the value at tokens[i]: a plain string, an array of values, or an inline table whose keys
+        are set once each, not dotted, to values. A statement's brackets match, so no index passes its end."""
+        t, pos, kind = tokens[i]
+        if kind == "string" and plain.fullmatch(t):
+            return i + 1
+        if t == "[":
+            i += 1
+            while tokens[i][0] != "]":
+                i = value(tokens, i)
+                if tokens[i][0] == ",":
+                    i += 1
+                elif tokens[i][0] != "]":
+                    stop(tokens[i][1])
+            return i + 1
+        if t == "{":
+            i, names = i + 1, set()
+            while tokens[i][0] != "}":
+                if names:
+                    if tokens[i][0] != ",":
+                        stop(tokens[i][1])
+                    i += 1
+                parts, j = key(tokens, i)
+                if len(parts) > 1 or parts[0] in names or tokens[j][0] != "=":
+                    stop(tokens[i][1])
+                names.add(parts[0])
+                i = value(tokens, j + 1)
+            return i + 1
+        stop(pos)
     # Only [project]'s dependencies key and its extras' keys are read, and only in their tables. In [project] and the
-    # tables under it, each table is declared once, by a header, and each key is set once, not dotted, to a value that
-    # is not an inline table. tomllib refuses some of the other forms, and the rest of the file is left to pytest,
-    # which reads it next.
+    # tables under it, each table is declared once, by a header, and each key is set once, not dotted, to a value: a
+    # list of plain strings for those keys, and a plain string, an array or an inline table for the others. tomllib
+    # refuses some of the other forms. The rest of the file is left to pytest, which reads it next.
     deps, extras, table, headers = None, {}, [], []
     keys, tables = set(), set()  # under [project]: the keys set, and the tables declared or implied by a header
     for tokens in statements:
@@ -150,26 +181,31 @@ def by_hand(data):
         if i == len(tokens) or tokens[i][0] != "=" or i + 1 == len(tokens):
             stop(tokens[0][1])
         path = table + parts
-        if path[:1] == ["project"]:
-            if (len(parts) > 1 or path in (["project"], ["project", "optional-dependencies"])
-                    or tokens[i + 1][0] == "{" or tuple(path) in keys or tuple(path) in tables):
-                stop(tokens[0][1])
-            keys.add(tuple(path))
+        if path[:1] != ["project"]:
+            continue
+        if (len(parts) > 1 or path in (["project"], ["project", "optional-dependencies"]) or tuple(path) in keys
+                or tuple(path) in tables):
+            stop(tokens[0][1])
+        keys.add(tuple(path))
         if path == ["project", "dependencies"]:
             deps = strings(tokens[i + 1:])
         elif path[:2] == ["project", "optional-dependencies"]:
             extras[path[2]] = strings(tokens[i + 1:])
+        else:
+            end = value(tokens, i + 1)
+            if end != len(tokens):
+                stop(tokens[end][1])
     return deps, extras
 
+with open("pyproject.toml", "rb") as f:
+    data = f.read()
 try:
     import tomllib
 except ImportError:  # Python 3.10
-    with open("pyproject.toml", "rb") as f:
-        deps, extras = by_hand(f.read())
+    deps, extras = by_hand(data)
 else:
     try:
-        with open("pyproject.toml", "rb") as f:
-            project = tomllib.load(f).get("project")
+        project = tomllib.loads(data.decode("utf-8")).get("project")
     except ValueError as e:
         refuse(f"dependencies: tomllib does not read the file ({e}).")
     if not isinstance(project, dict):
@@ -179,7 +215,9 @@ def listed(reqs):
     return isinstance(reqs, list) and all(isinstance(r, str) for r in reqs)
 if not listed(deps):
     refuse("dependencies: [project] has no list of strings named dependencies.")
-if not isinstance(extras, dict) or not all(listed(reqs) for reqs in extras.values()):
+if not isinstance(extras, dict):
+    refuse("optional-dependencies: [project]'s optional-dependencies is not a table.")
+if not all(listed(reqs) for reqs in extras.values()):
     refuse("optional-dependencies: an extra in [project.optional-dependencies] is not a list of strings.")
 def name(req):
     m = re.match(r"\s*([\w.-]+)", req)
