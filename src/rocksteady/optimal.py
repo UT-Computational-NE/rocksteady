@@ -2149,10 +2149,10 @@ def _check_joined_models(models: Mapping[str, Any], subtypes: Mapping[str, "Subt
         raise ValueError("join_transients joins transients to steady segments only: models names 'indeterminate', "
                          "which a transient cannot be joined to")
     for st in models:
-        _fit.check_joined(st, models[st], f"state {st!r}")
+        _fit._check_joined(st, models[st], f"state {st!r}")
     for k, sub in subtypes.items():
         if sub.model is not None:
-            _fit.check_joined(sub.state.value, sub.model, f"subtype {k!r}")
+            _fit._check_joined(sub.state.value, sub.model, f"subtype {k!r}")
 
 
 def optimal_segments(t, y, models: Mapping[str, Any], *, per=None, max_counts: Optional[Mapping[str, int]] = None,

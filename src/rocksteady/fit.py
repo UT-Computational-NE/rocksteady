@@ -809,13 +809,13 @@ def _joins_transients(spec: ModelSpec) -> bool:
     if join:
         for st in (State.STEADY.value, State.TRANSIENT.value):
             if st in spec:
-                check_joined(st, spec[st], f"state {st!r}")
+                _check_joined(st, spec[st], f"state {st!r}")
         for sub, own in _subtype_specs(spec).items():
-            check_joined(None, own, f"subtype {sub!r}")  # its segments' state decides which, in piecewise_fit
+            _check_joined(None, own, f"subtype {sub!r}")  # its segments' state decides which, in piecewise_fit
     return join
 
 
-def check_joined(state: Optional[str], spec: ModelSpec, who: str) -> None:
+def _check_joined(state: Optional[str], spec: ModelSpec, who: str) -> None:
     """
     With joined transients: a steady segment's model (one model's spec) is a constant, a transient's a line,
     and a model whose state is open (``state`` None, a subtype's in a fit spec) is one of the two.
@@ -909,14 +909,14 @@ def piecewise_fit(t: np.ndarray, y: np.ndarray, segs: Sequence[Segment], model: 
             results.append(None)  # joined to its neighbours, once they are fitted
             continue
         if join and s.state == State.STEADY:
-            check_joined(s.state.value, _one_model(model, s), f"steady segment {s.start}:{s.stop}")
+            _check_joined(s.state.value, _one_model(model, s), f"steady segment {s.start}:{s.stop}")
         r = fit_model(model, t[s.slice], y[s.slice], s.state, s.subtype)
         fitted[s.slice] = r.fitted
         results.append(r)
     for i, s in enumerate(segs):
         if results[i] is not None:
             continue
-        check_joined(s.state.value, _one_model(model, s), f"transient {s.start}:{s.stop}")
+        _check_joined(s.state.value, _one_model(model, s), f"transient {s.start}:{s.stop}")
         pins: List[Optional[Tuple[float, float]]] = []
         for j, side in ((i - 1, "before"), (i + 1, "after")):
             if not 0 <= j < len(segs):
