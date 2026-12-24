@@ -11,13 +11,14 @@
   file. It reads the file with `tomllib`, as setuptools does. Python 3.10
   has no `tomllib`, so there it reads the file by hand, in fewer forms, and
   refuses the rest: among them a multi-line string anywhere in the file, an
-  escape other than `\"` and `\\` in a requirement, a dotted key or an
-  inline table in `[project]` or a table under it, a repeated table header,
-  and a repeated `dependencies` key or extra. A file that `tomllib` does
-  not read, a form the hand reader refuses, a `[project]` without a
-  `dependencies` list, and an empty requirement each stop the run with a
-  message that names `pyproject.toml`'s `dependencies`, not a traceback
-  (#206).
+  escape other than `\"` and `\\` in a requirement, a repeated table
+  header, and, in `[project]` or a table under it, a dotted key, an inline
+  table or a key set twice. On 3.10, a form that `tomllib` refuses
+  elsewhere in the file is left to pytest, which reads the file next. A
+  form either reader refuses (on 3.11 and later, any file `tomllib` does not
+  read), a `[project]` without a `dependencies` list, and an empty
+  requirement each stop the run with a message that names
+  `pyproject.toml`'s `dependencies`, not a traceback (#206).
 
 ## 0.6.0
 

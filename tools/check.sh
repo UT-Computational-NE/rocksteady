@@ -85,7 +85,7 @@ def by_hand(data):
             if mark and mark in "[{":
                 opened.append((mark, pos))
             elif mark and mark in "]}":
-                if not opened:
+                if not opened or opened[-1][0] != "[{"["]}".index(mark)]:
                     stop(pos)
                 opened.pop()
             current.append((m.group(0), pos, "string" if string else "word" if word else "mark"))
@@ -123,36 +123,41 @@ def by_hand(data):
             else:
                 stop(pos)
         return values[::2]
-    # Only [project]'s dependencies key and its extras' keys are read, each once and only in their tables. A table
-    # under [project] is declared once, by a header, and the keys in it are not dotted. tomllib refuses some of the
-    # other forms, and the rest of the file is left to pytest, which reads it next.
+    # Only [project]'s dependencies key and its extras' keys are read, and only in their tables. In [project] and the
+    # tables under it, each table is declared once, by a header, and each key is set once, not dotted, to a value that
+    # is not an inline table. tomllib refuses some of the other forms, and the rest of the file is left to pytest,
+    # which reads it next.
     deps, extras, table, headers = None, {}, [], []
+    keys, tables = set(), set()  # under [project]: the keys set, and the tables declared or implied by a header
     for tokens in statements:
         if tokens[0][0] == "[":
-            many = len(tokens) > 1 and tokens[1][0] == "[" and tokens[1][1] == tokens[0][1] + 1  # [[array of tables]]
-            table, i = key(tokens, 2 if many else 1)
+            array_of_tables = len(tokens) > 1 and tokens[1][0] == "[" and tokens[1][1] == tokens[0][1] + 1
+            table, i = key(tokens, 2 if array_of_tables else 1)
             closing = tokens[i:]
-            if ([t for t, _, _ in closing] != ["]"] * (1 + many) or many and closing[1][1] != closing[0][1] + 1
-                    or "\n" in text[tokens[0][1]:closing[-1][1]] or not many and table in headers):
+            if ([t for t, _, _ in closing] != ["]"] * (1 + array_of_tables)
+                    or array_of_tables and closing[1][1] != closing[0][1] + 1
+                    or "\n" in text[tokens[0][1]:closing[-1][1]] or not array_of_tables and table in headers):
                 stop(tokens[0][1])
-            if table[:1] == ["project"] and (many or table[1:2] == ["dependencies"] or len(table) > 2
-                                             and table[1] == "optional-dependencies"):
-                stop(tokens[0][1])
+            if table[:1] == ["project"]:
+                prefixes = {tuple(table[:n]) for n in range(2, len(table) + 1)}
+                if (array_of_tables or table[1:2] == ["dependencies"] or len(table) > 2
+                        and table[1] == "optional-dependencies" or prefixes & keys):
+                    stop(tokens[0][1])
+                tables |= prefixes
             headers.append(table)
             continue
         parts, i = key(tokens, 0)
         if i == len(tokens) or tokens[i][0] != "=" or i + 1 == len(tokens):
             stop(tokens[0][1])
         path = table + parts
-        if path[:1] == ["project"] and (len(parts) > 1 or path in (["project"], ["project", "optional-dependencies"])):
-            stop(tokens[0][1])
-        if path == ["project", "dependencies"]:
-            if deps is not None:
+        if path[:1] == ["project"]:
+            if (len(parts) > 1 or path in (["project"], ["project", "optional-dependencies"])
+                    or tokens[i + 1][0] == "{" or tuple(path) in keys or tuple(path) in tables):
                 stop(tokens[0][1])
+            keys.add(tuple(path))
+        if path == ["project", "dependencies"]:
             deps = strings(tokens[i + 1:])
         elif path[:2] == ["project", "optional-dependencies"]:
-            if path[2] in extras:
-                stop(tokens[0][1])
             extras[path[2]] = strings(tokens[i + 1:])
     return deps, extras
 
