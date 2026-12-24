@@ -1,5 +1,6 @@
 """tools/diff_api.py, which lists the differences in public dataclass fields and signatures between two refs, for
-checking a release's Upgrading list (#207). Each case commits a toy src/rocksteady twice and pins the whole output."""
+checking a release's Upgrading list (#207). Each case of a difference, or of none, commits a toy src/rocksteady twice
+and pins the whole output; the refusals and failures are checked by their exit status and message."""
 
 import os
 import subprocess

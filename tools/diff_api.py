@@ -14,12 +14,13 @@ extraction in a process of its own, which records:
 
 A public name has no leading underscore, sits in a module whose dotted name has no part with one, and is defined in
 that module (its ``__module__``), not imported into it. So a public name re-exported from a private module is not
-compared. A signature is ``str(inspect.signature(...))``, with any `` at 0x...`` address in it removed, so that a
-default's address does not differ between the two processes.
+compared, and neither is a property, a constant or a nested class. A signature is ``str(inspect.signature(...))``,
+with any `` at 0x...`` address in it removed, so that a default's address does not differ between the two processes,
+or ``<no signature>`` when ``inspect`` gives none (an exception class, for one).
 
 It prints each difference, sorted by qualified name, as an entry of three lines: the qualified name and what differs
-(``fields`` or ``signature``), then ``  old: `` and ``  new: `` with the two values, ``None`` on the side where the name
-is missing. It prints nothing when there is no difference, and exits with status 0 either way. It exits with status 1,
+(``fields`` or ``signature``), then ``  old: `` and ``  new: `` with the two values, ``None`` on the side that has
+none: where the name is missing, or, for ``fields``, where the class is not a dataclass. It prints nothing when there is no difference, and exits with status 0 either way. It exits with status 1,
 saying why, when ``git archive`` fails, when importing a ref's ``rocksteady`` raises, or when the ``rocksteady``
 imported for a ref does not come from that ref's extraction, which happens when the extraction holds no importable
 ``rocksteady`` and another copy (an install in the environment, a directory on ``PYTHONPATH``) is found instead. Any
@@ -58,9 +59,9 @@ def _public(name):
     return not any(part.startswith("_") for part in name.split("."))
 
 
-def _entries(src, ref):
+def entries(src, ref):
     """The ``(qualified name, what, value)`` of each field list and signature of the rocksteady imported from ``src``,
-    which must come from there. Runs in the child process."""
+    which must come from there."""
     sys.path.insert(0, src)
     rocksteady = importlib.import_module("rocksteady")
     origin = getattr(rocksteady, "__file__", None)
@@ -88,6 +89,11 @@ def _entries(src, ref):
     return entries
 
 
+def print_entries(src, ref):
+    """Print ``entries(src, ref)`` as JSON. The child process that :func:`snapshot` starts runs this."""
+    print(json.dumps(entries(src, ref)))
+
+
 def snapshot(ref):
     """The entries of ``ref``'s rocksteady, as a mapping from ``(qualified name, what)`` to the value."""
     archive = subprocess.run(["git", "archive", "--format=tar", ref, "src"], capture_output=True, check=False)
@@ -95,12 +101,14 @@ def snapshot(ref):
         fail(f"git archive {ref} src failed: {archive.stderr.decode().strip()}")
     with tempfile.TemporaryDirectory() as tmp:
         with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
-            # The data filter, where this Python has it, refuses links and paths that leave tmp.
-            tar.extractall(tmp, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+            if hasattr(tarfile, "data_filter"):  # refuses links and paths that leave tmp; Python 3.10.12 and later
+                tar.extractall(tmp, filter="data")
+            else:
+                tar.extractall(tmp)
         src = os.path.join(tmp, "src")
         child = subprocess.run(
             [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import diff_api; "
-             "print(diff_api.json.dumps(diff_api._entries(sys.argv[2], sys.argv[3])))", TOOLS, src, ref],
+             "diff_api.print_entries(sys.argv[2], sys.argv[3])", TOOLS, src, ref],
             cwd=tmp, capture_output=True, text=True, check=False)
     if child.returncode != 0:
         sys.stderr.write(child.stderr)
