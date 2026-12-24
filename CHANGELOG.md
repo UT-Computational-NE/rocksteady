@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Tests and CI
+
+- `tools/check.sh` reads only `[project]`'s `dependencies` in
+  `pyproject.toml`, not the first `dependencies` key in any table, and
+  takes the install advice for a missing module of the extra only from
+  `[project.optional-dependencies]`, not from any matching string in the
+  file. It reads the file with `tomllib`, as setuptools does. Python 3.10
+  has no `tomllib`, so there it reads the file by hand, in fewer forms, and
+  refuses the rest: among them a multi-line string anywhere in the file, a
+  repeated table header, and, in `[project]` or a table under it, a dotted
+  key, a key set twice, a string with an escape other than `\"` and `\\`,
+  and a value other than a string, an array or an inline table (for
+  `dependencies` and each extra, other than a list of strings). On 3.10, a
+  form that `tomllib` refuses elsewhere in the file is left to pytest,
+  which reads the file next. A form either reader refuses (on 3.11 and
+  later, any file `tomllib` does not read), a `[project]` without a
+  `dependencies` list, and an empty requirement in it each stop the run
+  with a message that names what it cannot read in `pyproject.toml`
+  (`dependencies` or `optional-dependencies`), not a traceback (#206).
+
 ## 0.6.0
 
 The first release published to PyPI, so `pip install rocksteady` installs
