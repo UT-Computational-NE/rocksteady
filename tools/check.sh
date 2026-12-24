@@ -85,7 +85,7 @@ def by_hand(data):
         elif not newline and not space:
             if mark and mark in "[{":
                 opened.append((mark, pos))
-                if len(opened) > 100:  # tomllib reads 496 deep (3.12 to 3.15, at the default recursion limit)
+                if len(opened) > 100:  # tomllib reads arrays 496 deep, inline tables 330 (3.12 to 3.15, default limit)
                     stop(pos)
             elif mark and mark in "]}":
                 if not opened or opened[-1][0] != "[{"["]}".index(mark)]:

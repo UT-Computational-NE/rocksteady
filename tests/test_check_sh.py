@@ -285,6 +285,7 @@ REFUSED_BY_HAND = {
         f'{PROJECT}authors = [{{ name = "a" email = "b" }}]\ndependencies = []\n', 3),
     "a string after a value": (f'{PROJECT}description = "x" "y"\ndependencies = []\n', 3),
     "a comma after a value": (f'{PROJECT}description = "x",\ndependencies = []\n', 3),
+    "inline tables nested deeper than 100": (f'{PROJECT}x = {"{ a = " * 101}"s"{" }" * 101}\ndependencies = []\n', 3),
     "lists nested deeper than 100": (f'[tool.x]\nx = {"[" * 101}{"]" * 101}\n\n{PROJECT}dependencies = []\n', 2),
     "a comma before the first item": (f'{PROJECT}keywords = [, "a"]\ndependencies = []\n', 3),
     "an escape in a value": (f'{PROJECT}description = "a\\tb"\ndependencies = []\n', 3),
