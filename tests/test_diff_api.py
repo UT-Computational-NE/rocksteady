@@ -1,6 +1,7 @@
 """tools/diff_api.py, which lists the differences in public dataclass fields and signatures between two refs, for
 checking a release's Upgrading list (#207). Each case of a difference, or of none, commits a toy src/rocksteady twice
-and pins the whole output; the refusals and failures are checked by their exit status and message."""
+and pins the whole output; the refusals and failures are checked by their exit status and by their message, or its
+start or the last line of its traceback."""
 
 import os
 import subprocess
@@ -235,6 +236,13 @@ def test_a_ref_git_cannot_archive_exits_1(tmp_path):
     assert result.stdout == ""
 
 
+def test_a_directory_outside_a_repository_exits_1(tmp_path):
+    result = _tool(tmp_path, "HEAD", env=dict(GIT_ENV, GIT_CEILING_DIRECTORIES=str(tmp_path.parent)))
+    assert result.returncode == 1, result.stdout
+    assert result.stderr.startswith("diff_api: git rev-parse --show-toplevel failed: "), result.stderr
+    assert result.stdout == ""
+
+
 def test_a_ref_whose_rocksteady_raises_on_import_exits_1_with_the_traceback(tmp_path):
     repo = tmp_path / "repo"
     good = _commit(repo, {"rocksteady/__init__.py": ""})
@@ -243,3 +251,34 @@ def test_a_ref_whose_rocksteady_raises_on_import_exits_1_with_the_traceback(tmp_
     assert result.returncode == 1, result.stdout
     assert result.stderr.endswith("RuntimeError: broken at this ref\n"), result.stderr
     assert result.stdout == ""
+
+
+# The two refs are read in two processes; a set's repr follows its hash order, which differs between processes unless
+# their hash seeds agree. Six strings make an equal order by chance unlikely.
+def test_an_unchanged_frozenset_default_prints_nothing(tmp_path):
+    module = ("def fit(t, states=frozenset({'steady', 'transient', 'indeterminate', 'all', 'up', 'down'})):\n"
+              "    pass\n")
+    files = {"rocksteady/__init__.py": "", "rocksteady/core.py": module}
+    assert _diff(tmp_path, files, files) == ""
+
+
+# inspect.signature raises TypeError, not ValueError, for a class whose __signature__ is not a Signature.
+def test_a_class_whose_signature_raises_type_error_prints_no_signature(tmp_path):
+    old = {"rocksteady/__init__.py": "", "rocksteady/core.py": ""}
+    new = {"rocksteady/__init__.py": "", "rocksteady/core.py": "class Odd:\n    __signature__ = 5\n"}
+    assert _diff(tmp_path, old, new) == (
+        "rocksteady.core.Odd signature\n"
+        "  old: None\n"
+        "  new: <no signature>\n")
+
+
+def test_it_runs_from_a_subdirectory_of_the_repository(tmp_path):
+    repo = tmp_path / "repo"
+    old = _commit(repo, {"rocksteady/__init__.py": "", "rocksteady/fit.py": "def fit(t):\n    pass\n"})
+    new = _commit(repo, {"rocksteady/__init__.py": "", "rocksteady/fit.py": "def fit(t, y):\n    pass\n"})
+    result = _tool(repo / "src" / "rocksteady", old, new)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == (
+        "rocksteady.fit.fit signature\n"
+        "  old: (t)\n"
+        "  new: (t, y)\n")

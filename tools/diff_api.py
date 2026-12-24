@@ -4,9 +4,10 @@ docs/agents/coding-standards.md's *A release's Upgrading list is checked against
 
     python tools/diff_api.py OLD_REF [NEW_REF]
 
-Run it inside the repository. ``NEW_REF`` defaults to ``HEAD``, so uncommitted changes are not compared. Each ref's
-``src`` is extracted with ``git archive`` into a temporary directory, and ``rocksteady`` is imported from that
-extraction in a process of its own, which records:
+Run it anywhere inside the repository. ``NEW_REF`` defaults to ``HEAD``, so uncommitted changes are not compared. Each
+ref's top-level ``src`` is extracted with ``git archive`` into a temporary directory, and ``rocksteady`` is imported
+from that extraction in a process of its own, with ``PYTHONHASHSEED=0`` so that a set's repr has the same order in both
+processes. Each process records:
 
 - the field names, in order, of every public dataclass;
 - the signature of every public function and public class, and of each public method of a public class: a function,
@@ -20,11 +21,12 @@ or ``<no signature>`` when ``inspect`` gives none (an exception class, for one).
 
 It prints each difference, sorted by qualified name, as an entry of three lines: the qualified name and what differs
 (``fields`` or ``signature``), then ``  old: `` and ``  new: `` with the two values, ``None`` on the side that has
-none: where the name is missing, or, for ``fields``, where the class is not a dataclass. It prints nothing when there is no difference, and exits with status 0 either way. It exits with status 1,
-saying why, when ``git archive`` fails, when importing a ref's ``rocksteady`` raises, or when the ``rocksteady``
-imported for a ref does not come from that ref's extraction, which happens when the extraction holds no importable
-``rocksteady`` and another copy (an install in the environment, a directory on ``PYTHONPATH``) is found instead. Any
-other number of arguments exits with status 2.
+none: where the name is missing, or, for ``fields``, where the class is not a dataclass. It prints nothing when there
+is no difference, and exits with status 0 either way. It exits with status 1, saying why, when ``git`` cannot find the
+repository or archive a ref, when importing a ref's ``rocksteady`` raises, or when the ``rocksteady`` imported for a ref
+does not come from that ref's extraction, which happens when the extraction holds no importable ``rocksteady`` and
+another copy (an install in the environment, a directory on ``PYTHONPATH``) is found instead. Any other number of
+arguments exits with status 2.
 """
 
 import dataclasses
@@ -70,23 +72,23 @@ def entries(src, ref):
              "src/rocksteady/__init__.py")
     modules = [rocksteady] + [importlib.import_module(m.name)
                               for m in pkgutil.walk_packages(rocksteady.__path__, "rocksteady.") if _public(m.name)]
-    entries = []
+    found = []
     for module in modules:
         for name, obj in vars(module).items():
             if name.startswith("_") or getattr(obj, "__module__", None) != module.__name__:
                 continue
             qualified = f"{module.__name__}.{name}"
             if inspect.isfunction(obj):
-                entries.append((qualified, "signature", _signature(obj)))
+                found.append((qualified, "signature", _signature(obj)))
             elif inspect.isclass(obj):
                 if dataclasses.is_dataclass(obj):
-                    entries.append((qualified, "fields", repr(tuple(f.name for f in dataclasses.fields(obj)))))
-                entries.append((qualified, "signature", _signature(obj)))
+                    found.append((qualified, "fields", repr(tuple(f.name for f in dataclasses.fields(obj)))))
+                found.append((qualified, "signature", _signature(obj)))
                 for attr, member in vars(obj).items():
                     if not attr.startswith("_") and (inspect.isfunction(member)
                                                      or isinstance(member, (staticmethod, classmethod))):
-                        entries.append((f"{qualified}.{attr}", "signature", _signature(getattr(obj, attr))))
-    return entries
+                        found.append((f"{qualified}.{attr}", "signature", _signature(getattr(obj, attr))))
+    return found
 
 
 def print_entries(src, ref):
@@ -96,12 +98,18 @@ def print_entries(src, ref):
 
 def snapshot(ref):
     """The entries of ``ref``'s rocksteady, as a mapping from ``(qualified name, what)`` to the value."""
-    archive = subprocess.run(["git", "archive", "--format=tar", ref, "src"], capture_output=True, check=False)
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
+    if top.returncode != 0:
+        fail(f"git rev-parse --show-toplevel failed: {top.stderr.strip()}")
+    # From the top, so that src is the top-level src wherever in the repository this runs.
+    archive = subprocess.run(["git", "archive", "--format=tar", ref, "src"], cwd=top.stdout.strip(),
+                             capture_output=True, check=False)
     if archive.returncode != 0:
         fail(f"git archive {ref} src failed: {archive.stderr.decode().strip()}")
     with tempfile.TemporaryDirectory() as tmp:
         with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
-            if hasattr(tarfile, "data_filter"):  # refuses links and paths that leave tmp; Python 3.10.12 and later
+            # The data filter refuses links and paths that leave tmp; Python has it from 3.10.12, 3.11.4 and 3.12.
+            if hasattr(tarfile, "data_filter"):
                 tar.extractall(tmp, filter="data")
             else:
                 tar.extractall(tmp)
@@ -109,7 +117,7 @@ def snapshot(ref):
         child = subprocess.run(
             [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import diff_api; "
              "diff_api.print_entries(sys.argv[2], sys.argv[3])", TOOLS, src, ref],
-            cwd=tmp, capture_output=True, text=True, check=False)
+            cwd=tmp, env=dict(os.environ, PYTHONHASHSEED="0"), capture_output=True, text=True, check=False)
     if child.returncode != 0:
         sys.stderr.write(child.stderr)
         sys.exit(1)
