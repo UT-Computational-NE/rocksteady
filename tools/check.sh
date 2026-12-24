@@ -69,7 +69,7 @@ def by_hand(data):
                        r"|([^][{}=,.\s#\"'%s]+)" % (ctrl, ctrl, ctrl, ctrl, ctrl))
     # The tokens of each statement outside an array or inline table, with their positions: a newline inside an array
     # does not end one. A multi-line string, whose lines could look like statements, is refused, and so is a newline
-    # in an inline table, which TOML 1.0 does not allow.
+    # in an inline table, which TOML 1.0 does not allow, and brackets nested more than 100 deep.
     statements, current, opened, pos = [], [], [], 0
     while pos < len(text):
         m = lexer.match(text, pos)
@@ -85,6 +85,8 @@ def by_hand(data):
         elif not newline and not space:
             if mark and mark in "[{":
                 opened.append((mark, pos))
+                if len(opened) > 100:  # tomllib reads 496 deep (3.12 to 3.15, at the default recursion limit)
+                    stop(pos)
             elif mark and mark in "]}":
                 if not opened or opened[-1][0] != "[{"["]}".index(mark)]:
                     stop(pos)
@@ -206,7 +208,7 @@ except ImportError:  # Python 3.10
 else:
     try:
         project = tomllib.loads(data.decode("utf-8")).get("project")
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         refuse(f"dependencies: tomllib does not read the file ({e}).")
     if not isinstance(project, dict):
         project = {}

@@ -215,6 +215,8 @@ READ_BY_HAND = {
                                        ["no-such-a;\tos_name == 'x'"]),
     "nested lists and inline tables": (f'{PROJECT}x = [[], ["a", [\'b\']], [{{}}, {{ y = [{{ z = "c" }}] }}],]\n'
                                        'dependencies = []\n', []),
+    "lists nested 100 deep": (f'[tool.x]\nx = {"[" * 100}{"]" * 100}\n\n{PROJECT}dependencies = ["no-such-a"]\n',
+                              ["no-such-a"]),
     "a list of inline tables": (f'{PROJECT}authors = [{{ name = "x", dependencies = ["no-such-x"] }}]\n'
                                 'dependencies = ["no-such-a"]\n', ["no-such-a"]),
     "CRLF line ends": (
@@ -243,6 +245,8 @@ def test_the_hand_reader_reads_these_forms_as_tomllib_does(tmp_path, form):
         assert run.returncode == 0, run.stderr
     assert "no-such-x" not in run.stderr
 
+
+NOT_UTF_8 = f'{PROJECT}dependencies = ["numpy"]\n'.encode() + b"# \xe9\n"
 
 # Forms the hand reader refuses, with the line it names. tomllib reads some of them, and refuses others.
 REFUSED_BY_HAND = {
@@ -278,7 +282,10 @@ REFUSED_BY_HAND = {
     "two strings without a comma in a value": (f'{PROJECT}keywords = ["a" "b"]\ndependencies = []\n', 3),
     "a key without = in an inline table": (f'{PROJECT}authors = [{{ name : "a" }}]\ndependencies = []\n', 3),
     "keys without a comma in an inline table": (
-        f'{PROJECT}authors = [{{ name = "a" ; email = "b" }}]\ndependencies = []\n', 3),
+        f'{PROJECT}authors = [{{ name = "a" email = "b" }}]\ndependencies = []\n', 3),
+    "a string after a value": (f'{PROJECT}description = "x" "y"\ndependencies = []\n', 3),
+    "a comma after a value": (f'{PROJECT}description = "x",\ndependencies = []\n', 3),
+    "lists nested deeper than 100": (f'[tool.x]\nx = {"[" * 101}{"]" * 101}\n\n{PROJECT}dependencies = []\n', 2),
     "a comma before the first item": (f'{PROJECT}keywords = [, "a"]\ndependencies = []\n', 3),
     "an escape in a value": (f'{PROJECT}description = "a\\tb"\ndependencies = []\n', 3),
     "a delete character in a string": (f'{PROJECT}dependencies = ["numpy\x7f"]\n', 3),
@@ -314,7 +321,7 @@ REFUSED_BY_HAND = {
     "a string, not a list": (f'{PROJECT}dependencies = "numpy"\n', 3),
     "a key without =": (f'{PROJECT}dependencies = ["numpy"]\nurls {{}}\n', 4),
     "a space between the closing brackets of an array of tables": (f'[[tool.x] ]\n\n{PROJECT}dependencies = []\n', 1),
-    "a byte that is not UTF-8": (f'{PROJECT}dependencies = ["numpy"]\n'.encode() + b"# \xe9\n", 4),
+    "a byte that is not UTF-8": (NOT_UTF_8, 4),
 }
 
 
@@ -325,6 +332,20 @@ def test_the_hand_reader_refuses_these_forms_on_every_version(tmp_path, form):
     assert run.returncode == 1
     assert _refused_by_hand(line) in run.stderr
     assert "no-such-x" not in run.stderr and "passed" not in run.stdout
+
+
+@pytest.mark.parametrize("pyproject, why", [
+    (NOT_UTF_8, "'utf-8' codec can't decode byte 0xe9 in position 54: invalid continuation byte"),
+    (f'[tool.x]\nx = {"[" * 600}{"]" * 600}\n\n{PROJECT}dependencies = []\n'.encode(),
+     "maximum recursion depth exceeded"),
+], ids=["a byte that is not UTF-8", "lists nested 600 deep"])
+def test_a_file_tomllib_does_not_read_is_refused_with_its_error(tmp_path, pyproject, why):
+    if sys.version_info < (3, 11):
+        pytest.skip("Python 3.10 has no tomllib")
+    run = _check_project(tmp_path, pyproject)
+    assert run.returncode == 1
+    assert run.stderr.startswith(f"{REFUSED}: tomllib does not read the file ({why}")
+    assert "Traceback" not in run.stderr
 
 
 def test_this_projects_pyproject_is_read_with_tomllib_and_by_hand(tmp_path, by_hand):
